@@ -61,6 +61,7 @@ import { ApManagerContextComponent } from '../shared/ap-manager-context.componen
             name="accessModel"
             value="PRIVATE"
             [(ngModel)]="accessModel"
+            [disabled]="saving()"
             (ngModelChange)="onAccessModelChange()"
           />
           <div>
@@ -76,6 +77,7 @@ import { ApManagerContextComponent } from '../shared/ap-manager-context.componen
             name="accessModel"
             value="PUBLIC"
             [(ngModel)]="accessModel"
+            [disabled]="saving()"
             (ngModelChange)="onAccessModelChange()"
           />
           <div>
@@ -89,6 +91,7 @@ import { ApManagerContextComponent } from '../shared/ap-manager-context.componen
             name="accessModel"
             value="CREDENTIALS_LIST"
             [(ngModel)]="accessModel"
+            [disabled]="saving()"
             (ngModelChange)="onAccessModelChange()"
           />
           <div>
@@ -113,23 +116,32 @@ import { ApManagerContextComponent } from '../shared/ap-manager-context.componen
         </p>
       }
 
-      <!-- Credentials section -->
       @if (accessModel === 'CREDENTIALS_LIST') {
         <div class="sub-section">
           <div class="form-row">
             <div class="form-group">
-              <label>Gültig von</label>
-              <input type="datetime-local" [(ngModel)]="validFrom" />
+              <label for="credential-valid-from">Gültig von</label>
+              <input id="credential-valid-from" type="datetime-local" [(ngModel)]="validFrom" />
             </div>
             <div class="form-group">
-              <label>Gültig bis (max. 3 Monate)</label>
-              <input type="datetime-local" [(ngModel)]="validUntil" />
+              <label for="credential-valid-until">Gültig bis (max. 3 Monate)</label>
+              <input id="credential-valid-until" type="datetime-local" [(ngModel)]="validUntil" />
             </div>
           </div>
           @if (dateError) {
             <div class="alert alert-error">{{ dateError }}</div>
           }
+          @if (!canManageCredentials) {
+            <p class="help-text">
+              Legen Sie den Gültigkeitszeitraum fest und klicken Sie auf „Änderungen speichern“.
+              Danach können Sie AP-Zugänge hinzufügen oder per CSV importieren.
+            </p>
+          }
+        </div>
+      }
 
+      @if (canManageCredentials) {
+        <div class="sub-section">
           <!-- Manual add form -->
           <div
             class="manual-add-form"
@@ -943,17 +955,17 @@ import { ApManagerContextComponent } from '../shared/ap-manager-context.componen
         </div>
         <button
           class="btn btn-primary"
-          [disabled]="saving || !configLoaded || !hasUnsavedChanges"
+          [disabled]="saving() || !configLoaded || !hasUnsavedChanges"
           (click)="saveFeatures()"
         >
-          {{ saving ? 'Wird gespeichert …' : 'Änderungen speichern' }}
+          {{ saving() ? 'Wird gespeichert …' : 'Änderungen speichern' }}
         </button>
       </div>
       @if (saveError) {
         <p class="alert alert-error" role="alert">{{ saveError }}</p>
       }
       <!-- Edit Dialog -->
-      @if (editingCredential) {
+      @if (canManageCredentials && editingCredential) {
         <div class="dialog-overlay" (click)="closeEditDialog()">
           <div class="dialog-content card" (click)="$event.stopPropagation()">
             <div class="dialog-header">
@@ -1372,9 +1384,10 @@ export class AccessConfigComponent implements OnInit {
   personalItemTags: Array<{ label: string; color: string }> = [];
   metadataColumnDefinitions: Array<{ id: string; label: string }> = [];
   configLoaded = false;
-  saving = false;
+  readonly saving = signal(false);
   saveError = '';
   private savedSettings = '';
+  private savedAccessModel: AccessModel | null = null;
 
   private settingsSnapshot(): string {
     return JSON.stringify([
@@ -1394,6 +1407,11 @@ export class AccessConfigComponent implements OnInit {
   get hasUnsavedChanges(): boolean {
     return this.configLoaded && this.settingsSnapshot() !== this.savedSettings;
   }
+
+  get canManageCredentials(): boolean {
+    return this.accessModel === 'CREDENTIALS_LIST' && this.savedAccessModel === 'CREDENTIALS_LIST';
+  }
+
   featuresSaved = false;
   credentials: Credential[] = [];
 
@@ -1526,6 +1544,7 @@ export class AccessConfigComponent implements OnInit {
     this.api.getAccessConfig(this.apId).subscribe({
       next: (config) => {
         this.accessModel = config.accessModel;
+        this.savedAccessModel = config.accessModel;
         this.allowRegistered = config.allowRegistered || false;
         this.featureConfig = config.featureConfig || {};
         this.applyFeatureConfigDefaults();
@@ -1578,6 +1597,7 @@ export class AccessConfigComponent implements OnInit {
   onAccessModelChange() {
     // Enforce mutual exclusion between the three base access models.
     this.dateError = '';
+    this.closeEditDialog();
     // Auto-fill validFrom with current time when switching to CREDENTIALS_LIST
     if (this.accessModel === 'CREDENTIALS_LIST' && !this.validFrom) {
       this.validFrom = this.getNowDateTimeLocal();
@@ -1611,7 +1631,7 @@ export class AccessConfigComponent implements OnInit {
   }
 
   saveFeatures() {
-    if (this.saving) return;
+    if (this.saving()) return;
     this.saveError = '';
     if (!this.validateDates()) {
       this.saveError = this.dateError;
@@ -1653,18 +1673,19 @@ export class AccessConfigComponent implements OnInit {
       data.validUntil = this.dateTimeLocalToIso(this.validUntil);
     }
     const snapshot = this.settingsSnapshot();
-    this.saving = true;
+    this.saving.set(true);
     this.featuresSaved = false;
     this.api.updateAccessConfig(this.apId, data).subscribe({
       next: () => {
         this.savedSettings = snapshot;
-        this.saving = false;
+        this.savedAccessModel = data.accessModel;
         this.featuresSaved = true;
+        this.saving.set(false);
       },
       error: () => {
-        this.saving = false;
         this.saveError =
           'Die Änderungen konnten nicht gespeichert werden. Bitte versuchen Sie es erneut.';
+        this.saving.set(false);
       },
     });
   }
