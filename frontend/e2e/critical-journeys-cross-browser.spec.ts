@@ -60,6 +60,29 @@ test('credential login survives reload and downloads comments while Review is di
   expect(manifestRequests).toEqual([]);
 });
 
+test('review management offers a format choice only for own comments', async ({ page }) => {
+  await installOidcSession(page, managerId, 'e2e-manager');
+  await page.goto(`/view/${unitAp}/review/manage`);
+  await page.getByRole('button', { name: /^Auswertung/ }).click();
+
+  const scope = page.getByRole('combobox', { name: 'Exportumfang' });
+  const format = page.getByRole('combobox', { name: 'Format' });
+  const fixedFormat = page.getByText('Excel (XLSX)', { exact: true });
+
+  await expect(scope.locator('option:checked')).toHaveText('Kommentare aller Personen');
+  await expect(format).toHaveCount(0);
+  await expect(fixedFormat).toBeVisible();
+
+  await scope.selectOption({ label: 'Eigene Kommentare' });
+  await expect(format).toHaveValue('xlsx');
+  await format.selectOption({ label: 'CSV' });
+  await expect(format).toHaveValue('csv');
+
+  await scope.selectOption({ label: 'Kommentare aller Personen' });
+  await expect(format).toHaveCount(0);
+  await expect(fixedFormat).toBeVisible();
+});
+
 test('unit navigation renders real ASPECT content and applies display modes', async ({ page }) => {
   await installOidcSession(page, managerId, 'e2e-manager');
   await page.goto(`/view/${unitAp}/units`);
