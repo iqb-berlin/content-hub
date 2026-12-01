@@ -52,28 +52,92 @@ describe('AccessConfigComponent', () => {
     TestBed.resetTestingModule();
   });
 
+  async function renderAccessConfig() {
+    await TestBed.configureTestingModule({
+      imports: [AccessConfigComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        provideRouter([]),
+        { provide: ActivatedRoute, useValue: route },
+        { provide: ApiService, useValue: api },
+      ],
+    })
+      .overrideComponent(AccessConfigComponent, {
+        remove: { imports: [ApManagerContextComponent] },
+        add: { imports: [ApManagerContextStubComponent] },
+      })
+      .compileComponents();
+    const fixture = TestBed.createComponent(AccessConfigComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    return fixture;
+  }
+
+  it('only offers credential management after saving the change from private access', async () => {
+    api.getAccessConfig.mockReturnValue(of({ accessModel: 'PRIVATE', featureConfig: {} }));
+    const failedSave = new Subject();
+    const successfulSave = new Subject();
+    api.updateAccessConfig.mockReturnValueOnce(failedSave).mockReturnValueOnce(successfulSave);
+    const fixture = await renderAccessConfig();
+    const root: HTMLElement = fixture.nativeElement;
+    const saveButton = root.querySelector<HTMLButtonElement>('.save-bar button')!;
+
+    root.querySelector<HTMLInputElement>('input[value="CREDENTIALS_LIST"]')!.click();
+    await fixture.whenStable();
+
+    expect(root.querySelector('.manual-add-form')).toBeNull();
+    expect(root.querySelector('input[type="file"]')).toBeNull();
+    expect(root.textContent).toContain('Danach können Sie AP-Zugänge hinzufügen');
+
+    saveButton.click();
+    await fixture.whenStable();
+    expect(root.textContent).toContain('Start- und Enddatum sind erforderlich.');
+    expect(api.updateAccessConfig).not.toHaveBeenCalled();
+
+    const [start, end] = root.querySelectorAll<HTMLInputElement>('input[type="datetime-local"]');
+    start.value = '2026-12-01T10:00';
+    start.dispatchEvent(new Event('input'));
+    end.value = '2026-12-15T10:00';
+    end.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    saveButton.click();
+    await fixture.whenStable();
+
+    expect(api.updateAccessConfig).toHaveBeenCalledExactlyOnceWith(
+      'ap-1',
+      expect.objectContaining({
+        accessModel: 'CREDENTIALS_LIST',
+        validFrom: new Date(start.value).toISOString(),
+        validUntil: new Date(end.value).toISOString(),
+      }),
+    );
+    expect(root.querySelector('.manual-add-form')).toBeNull();
+    expect(saveButton.disabled).toBe(true);
+
+    failedSave.error(new Error('offline'));
+    await fixture.whenStable();
+    expect(root.textContent).toContain('Die Änderungen konnten nicht gespeichert werden.');
+    expect(root.querySelector('.manual-add-form')).toBeNull();
+    expect(saveButton.disabled).toBe(false);
+
+    saveButton.click();
+    await fixture.whenStable();
+    successfulSave.next({ accessModel: 'CREDENTIALS_LIST' });
+    successfulSave.complete();
+    await fixture.whenStable();
+
+    expect(root.querySelector('.manual-add-form button')).toHaveProperty('disabled', false);
+    expect(root.querySelector('input[type="file"]')).toHaveProperty('disabled', false);
+    expect(root.textContent).not.toContain('Danach können Sie AP-Zugänge hinzufügen');
+    expect(root.querySelector('.save-indicator')?.textContent).toContain('Gespeichert');
+  });
+
   describe('adding credentials', () => {
     async function renderCredentialForm() {
       api.getAccessConfig.mockReturnValue(
         of({ accessModel: 'CREDENTIALS_LIST', featureConfig: {} }),
       );
-      await TestBed.configureTestingModule({
-        imports: [AccessConfigComponent],
-        providers: [
-          provideZonelessChangeDetection(),
-          provideRouter([]),
-          { provide: ActivatedRoute, useValue: route },
-          { provide: ApiService, useValue: api },
-        ],
-      })
-        .overrideComponent(AccessConfigComponent, {
-          remove: { imports: [ApManagerContextComponent] },
-          add: { imports: [ApManagerContextStubComponent] },
-        })
-        .compileComponents();
-      const fixture = TestBed.createComponent(AccessConfigComponent);
-      fixture.detectChanges();
-      await fixture.whenStable();
+      const fixture = await renderAccessConfig();
       const root: HTMLElement = fixture.nativeElement;
       const form = root.querySelector<HTMLElement>('.manual-add-form')!;
       const username = form.querySelector<HTMLInputElement>('input[type="text"]')!;
@@ -330,7 +394,7 @@ describe('AccessConfigComponent', () => {
     component.accessModel = 'PUBLIC';
     response.next({});
     expect(component.hasUnsavedChanges).toBe(true);
-    expect(component.saving).toBe(false);
+    expect(component.saving()).toBe(false);
   });
 
   it('retains unsaved changes and allows retry after a failed save', () => {
@@ -341,7 +405,7 @@ describe('AccessConfigComponent', () => {
     component.saveFeatures();
     expect(component.hasUnsavedChanges).toBe(true);
     expect(component.saveError).toContain('nicht gespeichert');
-    expect(component.saving).toBe(false);
+    expect(component.saving()).toBe(false);
     expect(component.featuresSaved).toBe(false);
   });
 
