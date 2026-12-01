@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   journeyBookletId,
+  journeyFiles,
   journeyUnitId,
   journeyUnitName,
 } from '../../test-fixtures/browser-journey-package';
@@ -27,6 +28,33 @@ function measurePlayer(iframe: Locator) {
       innerHeight: frame.contentWindow!.innerHeight,
     };
   });
+}
+
+async function installLongPrintTask(page: Page) {
+  const definition = JSON.parse(
+    journeyFiles.find((file) => file.name === `${journeyUnitId}.voud`)!.buffer.toString('utf8'),
+  );
+  definition.pages[1].sections[0].elements[0].text +=
+    '<p style="margin-top: 2200px">Ende der Aufgabe</p>';
+  const definitionUrl = '/review-test-long-task.voud';
+  await page.route(`**/api/view/ap/${apId}/units/${journeyUnitId}`, async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    const dependency = data.dependencies.find(
+      ({ type }: { type: string }) => type === 'UNIT_DEFINITION',
+    );
+    dependency.downloadUrl = definitionUrl;
+    await route.fulfill({ response, json: data });
+  });
+  await page.route(`**${definitionUrl}*`, (route) => route.fulfill({ json: definition }));
+}
+
+async function scrollToTaskEnd(page: Page, taskEnd: Locator) {
+  await page.locator('.player-preview-clip').hover();
+  await expect(async () => {
+    await page.mouse.wheel(0, 1000);
+    await expect(taskEnd).toBeInViewport({ ratio: 0.99, timeout: 300 });
+  }).toPass({ timeout: 10_000 });
 }
 
 test.beforeEach(async ({ context }) => {
@@ -131,7 +159,10 @@ test('scales the review player without changing its viewport or answers', async 
 });
 
 for (const mode of ['view-all', 'print-ids']) {
-  test(`scales the ${mode} review preview and keeps the print viewport`, async ({ page }) => {
+  test(`scales the ${mode} review preview and allows scrolling to the end of the task`, async ({
+    page,
+  }) => {
+    await installLongPrintTask(page);
     await page.setViewportSize({ width: 1150, height: 900 });
     await page.goto(baseUrl);
     await expectPosition(page, 1);
@@ -143,6 +174,9 @@ for (const mode of ['view-all', 'print-ids']) {
     await hidePanel.click();
     await page.getByRole('combobox', { name: 'Seitendarstellung der Aufgabe' }).selectOption(mode);
     await expectPosition(page, 1);
+    const taskEnd = iframe.contentFrame().getByText('Ende der Aufgabe', { exact: true });
+    await expect(taskEnd).toBeAttached();
+    await expect(taskEnd).not.toBeInViewport();
     await expect.poll(async () => (await measurePlayer(iframe)).width).toBeGreaterThan(1000);
     const full = await measurePlayer(iframe);
 
@@ -153,6 +187,8 @@ for (const mode of ['view-all', 'print-ids']) {
     expect(scaled.innerHeight).toBe(full.innerHeight);
     expect(scaled.height / full.height).toBeCloseTo(scaled.width / full.width, 3);
 
+    await scrollToTaskEnd(page, taskEnd);
+
     await page.setViewportSize({ width: 801, height: 900 });
     await expect(notice).toBeVisible();
     await expect(iframe).toBeHidden();
@@ -161,6 +197,49 @@ for (const mode of ['view-all', 'print-ids']) {
     await expectPosition(page, 1);
   });
 }
+
+test('allows scrolling in the existing print preview when review permissions arrive late', async ({
+  page,
+}) => {
+  await installLongPrintTask(page);
+  let releaseCapabilities!: () => void;
+  const capabilitiesGate = new Promise<void>((resolve) => {
+    releaseCapabilities = resolve;
+  });
+  await page.route(`**/api/view/ap/${apId}/capabilities`, async (route) => {
+    const response = await route.fetch();
+    await capabilitiesGate;
+    await route.fulfill({ response });
+  });
+
+  await page.setViewportSize({ width: 1150, height: 900 });
+  await page.goto(baseUrl);
+  await expectPosition(page, 1);
+  const hidePanel = page.getByRole('button', { name: 'Reviewbereich ausblenden' });
+  await expect(hidePanel).toHaveCount(0);
+  await page
+    .getByRole('combobox', { name: 'Seitendarstellung der Aufgabe' })
+    .selectOption('view-all');
+
+  const iframe = page.locator('app-unit-view iframe');
+  const taskEnd = iframe.contentFrame().getByText('Ende der Aufgabe', { exact: true });
+  await expect(taskEnd).toBeAttached();
+  const originalDocument = await iframe.evaluateHandle(
+    (frame: HTMLIFrameElement) => frame.contentDocument,
+  );
+
+  releaseCapabilities();
+  await expect(hidePanel).toBeVisible();
+  await expect(page.locator('.review-player-preview')).toBeVisible();
+  await expect(taskEnd).not.toBeInViewport();
+  await scrollToTaskEnd(page, taskEnd);
+  expect(
+    await iframe.evaluate(
+      (frame: HTMLIFrameElement, original) => frame.contentDocument === original,
+      originalDocument,
+    ),
+  ).toBe(true);
+});
 
 test('pauses single-play audio while the review preview is too small', async ({ page }) => {
   const definition = persistentMediaVisibilityDefinition({ durationSeconds: 8, maxRuns: 1 });

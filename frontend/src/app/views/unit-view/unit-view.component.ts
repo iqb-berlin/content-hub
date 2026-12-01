@@ -1300,6 +1300,7 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
   private retiringResponseSource: { window: Window; sessionId: string } | null = null;
   private responseChangedAt: number | null = null;
   private playerInputDocument: Document | null = null;
+  private restoreReviewPrintOverflow?: () => void;
   private readonly playerMediaPlayHandler = (event: Event) => {
     const MediaElement = this.playerInputDocument?.defaultView?.HTMLMediaElement;
     if (
@@ -1546,8 +1547,15 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
       } else this.loadFeatureConfig();
     }
 
-    if (changes['apId'] || changes['unitId']) this.loadUnit();
-    else if (changes['reviewMode'] || changes['bookletId']) this.loadReviewTranscripts();
+    if (changes['apId'] || changes['unitId']) {
+      this.loadUnit();
+      return;
+    }
+
+    if (changes['reviewMode'] || changes['bookletId']) this.loadReviewTranscripts();
+    if (changes['reviewMode'] && this.playerSessionId && this.printMode !== 'off') {
+      this.applyPrintModeLayout();
+    }
   }
 
   private loadFeatureConfig() {
@@ -1822,6 +1830,7 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
   private clearPlayerRefresh() {
     this.cancelSolutionRequest();
     this.stopObservingPlayerInputs();
+    this.resetReviewPrintOverflow();
     if (this.playerRefreshTimer) clearTimeout(this.playerRefreshTimer);
     this.playerRefreshTimer = null;
   }
@@ -2532,14 +2541,30 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   private applyPrintModeLayout() {
+    this.resetReviewPrintOverflow();
     if (this.printMode === 'off' || this.reviewMode) {
       this.playerHeight = '100%';
       this.stopAutoResize();
+      const style = this.playerFrame?.nativeElement?.contentDocument?.documentElement?.style;
+      if (this.printMode !== 'off' && style) {
+        // ASPECT hides overflow on the body. Allow scrolling within the fixed review iframe.
+        const previousOverflow = style.overflowY;
+        const previousPriority = style.getPropertyPriority('overflow-y');
+        style.overflowY = 'auto';
+        this.restoreReviewPrintOverflow = () => {
+          style.setProperty('overflow-y', previousOverflow, previousPriority);
+        };
+      }
       return;
     }
 
     this.playerHeight = '2000px';
     this.startAutoResize();
+  }
+
+  private resetReviewPrintOverflow() {
+    this.restoreReviewPrintOverflow?.();
+    this.restoreReviewPrintOverflow = undefined;
   }
 
   private clampPage(page: number): number {
