@@ -154,13 +154,19 @@ interface ReviewConfig {
         color: var(--color-text-secondary);
       }
 
-      .analysis-toolbar label {
+      .analysis-toolbar label,
+      .fixed-export-format {
         display: flex;
         flex-direction: column;
         align-items: start;
+        gap: 0.5rem;
       }
       .analysis-toolbar select {
         width: 100%;
+      }
+      .fixed-export-format dd {
+        padding-block: 0.5rem;
+        font-weight: 600;
       }
       .configuration-actions {
         margin-top: 12px;
@@ -637,19 +643,20 @@ interface ReviewConfig {
                 <option value="personal">Eigene Kommentare</option>
               </select>
             </label>
-            <label
-              >Format
-              <select
-                aria-label="Format"
-                [(ngModel)]="exportFormat"
-                [disabled]="exportScope === 'visible'"
-              >
-                <option value="xlsx">Excel (XLSX)</option>
-                @if (exportScope === 'personal') {
+            @if (exportScope === 'personal') {
+              <label>
+                Format
+                <select [(ngModel)]="exportFormat">
+                  <option value="xlsx">Excel (XLSX)</option>
                   <option value="csv">CSV</option>
-                }
-              </select>
-            </label>
+                </select>
+              </label>
+            } @else {
+              <dl class="fixed-export-format">
+                <dt>Format</dt>
+                <dd>Excel (XLSX)</dd>
+              </dl>
+            }
             <button
               class="btn btn-primary"
               (click)="exportComments(exportScope === 'personal' ? exportFormat : undefined)"
