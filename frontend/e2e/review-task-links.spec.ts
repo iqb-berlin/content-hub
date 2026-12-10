@@ -91,6 +91,41 @@ test('keeps the comment placeholder readable against its surface', async ({ page
   expect(contrast).toBeGreaterThanOrEqual(4.5);
 });
 
+test('uses the available booklet workspace and optionally fills the preview height', async ({
+  page,
+}) => {
+  await page.goto(baseUrl);
+  await expectPosition(page, 1);
+  const frame = page.locator('app-unit-view iframe');
+  const toggle = page.getByRole('button', { name: 'Höhe ausfüllen' });
+  const answer = frame.contentFrame().getByRole('radio', { name: 'zum See', exact: true });
+  await answer.check();
+  for (const [width, height] of [
+    [1280, 720],
+    [2560, 1440],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect
+      .poll(async () => (await measurePlayer(frame)).innerWidth)
+      .toBeGreaterThan(width - 100);
+    const original = await measurePlayer(frame);
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await toggle.click();
+    await expect
+      .poll(async () => (await measurePlayer(frame)).height)
+      .toBeGreaterThan(original.height);
+    const card = (await page.locator('.player-container').boundingBox())!;
+    expect(Math.abs(card.height - (await measurePlayer(frame)).height)).toBeLessThan(4);
+    const panel = (await page.locator('.meta-panel.split').boundingBox())!;
+    expect(panel.y + panel.height).toBeLessThanOrEqual(height + 1);
+    await toggle.click();
+    await expect
+      .poll(async () => (await measurePlayer(frame)).innerHeight)
+      .toBe(original.innerHeight);
+    await expect(answer).toBeChecked();
+  }
+});
+
 test('scales the review player without changing its viewport or answers', async ({ page }) => {
   await page.setViewportSize({ width: 1150, height: 900 });
   await page.goto(baseUrl);
@@ -113,7 +148,7 @@ test('scales the review player without changing its viewport or answers', async 
   const fullSize = await measure();
   await answer.check();
   await showPanel.click();
-  await expect.poll(async () => (await measure()).width).toBeLessThan(700);
+  await expect.poll(async () => (await measure()).width).toBeLessThan(fullSize.width * 0.8);
   const scaled = await measure();
   expect(scaled.innerWidth).toBe(fullSize.innerWidth);
   expect(scaled.innerHeight).toBe(fullSize.innerHeight);
@@ -181,7 +216,9 @@ for (const mode of ['view-all', 'print-ids']) {
     const full = await measurePlayer(iframe);
 
     await showPanel.click();
-    await expect.poll(async () => (await measurePlayer(iframe)).width).toBeLessThan(700);
+    await expect
+      .poll(async () => (await measurePlayer(iframe)).width)
+      .toBeLessThan(full.width * 0.8);
     const scaled = await measurePlayer(iframe);
     expect(scaled.innerWidth).toBe(full.innerWidth);
     expect(scaled.innerHeight).toBe(full.innerHeight);
