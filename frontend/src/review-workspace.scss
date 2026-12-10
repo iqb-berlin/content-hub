@@ -3,8 +3,10 @@ body:has(app-task-sequence.review-workspace-view) {
   background: color-mix(in srgb, var(--color-bg) 65%, var(--color-surface));
 
   app-root .app-header {
-    height: 72px;
-    padding: 0 36px;
+    min-height: 52px;
+    height: auto;
+    padding: 5px 24px;
+    flex-wrap: wrap;
     background: var(--color-surface);
     color: var(--color-text);
     box-shadow: none;
@@ -17,7 +19,8 @@ body:has(app-task-sequence.review-workspace-view) {
     font-weight: 700;
   }
   .app-header nav {
-    gap: 22px;
+    gap: 16px;
+    flex-wrap: wrap;
   }
   .app-header nav a,
   .app-header nav .user-info {
@@ -41,11 +44,9 @@ body:has(app-task-sequence.review-workspace-view) {
     color: var(--color-text-secondary);
   }
   app-root .app-main {
-    max-width: 1680px;
-    padding: 25px 36px 0;
+    padding: 8px 24px 0;
   }
   app-root .app-footer {
-    max-width: 1680px;
     width: 100%;
     margin: auto;
   }
@@ -58,7 +59,9 @@ app-task-sequence.review-workspace-view {
   .breadcrumb {
     font-size: 12px;
     gap: 10px;
-    margin-bottom: 28px;
+    margin-bottom: 6px;
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
   }
   .breadcrumb .breadcrumb-link {
     color: var(--color-text-secondary);
@@ -71,7 +74,8 @@ app-task-sequence.review-workspace-view {
     justify-content: space-between;
     gap: 20px;
     align-items: center;
-    margin-bottom: 26px;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .workspace-eyebrow {
     display: block;
@@ -80,14 +84,14 @@ app-task-sequence.review-workspace-view {
     font-weight: 700;
     letter-spacing: 1.4px;
     text-transform: uppercase;
-    margin-bottom: 5px;
+    margin-bottom: 0;
   }
   .workspace-heading h2 {
-    font-size: 26px;
+    font-size: 17px;
     line-height: 1.25;
     font-weight: 650;
     letter-spacing: -0.8px;
-    margin: 0 0 8px;
+    margin: 0;
     color: var(--color-text);
   }
   .workspace-heading p {
@@ -114,9 +118,10 @@ app-task-sequence.review-workspace-view {
   }
 
   .review-workspace .nav-bar {
-    gap: 16px;
-    padding: 13px 16px;
-    margin: 0 0 26px;
+    gap: 8px 16px;
+    flex-wrap: wrap;
+    padding: 6px 12px;
+    margin: 0 0 8px;
     background: var(--color-surface);
     border: 1px solid var(--color-border);
     border-radius: 12px;
@@ -192,7 +197,7 @@ app-task-sequence.review-workspace-view {
     flex-shrink: 0;
   }
   .review-workspace > .help-text {
-    margin: -10px 0 16px;
+    margin: 0 0 8px;
     color: var(--color-primary);
     font-size: 12px;
   }
@@ -205,7 +210,8 @@ app-task-sequence.review-workspace-view {
   .unit-embed .unit-header {
     gap: 14px;
     align-items: center;
-    margin-bottom: 17px;
+    margin-bottom: 8px;
+    overflow-wrap: anywhere;
   }
   .unit-header h1 {
     font-size: 20px;
@@ -239,7 +245,7 @@ app-task-sequence.review-workspace-view {
     gap: 22px;
   }
   .unit-embed .unit-layout.review-mode {
-    --review-content-height: clamp(510px, calc(100dvh - 360px), 870px);
+    --review-content-height: max(360px, calc(100dvh - 300px));
   }
   .review-mode .player-container.card {
     --review-player-border-width: 1px;
@@ -249,20 +255,20 @@ app-task-sequence.review-workspace-view {
     background: var(--color-surface);
   }
   .review-mode .meta-panel.card.split {
-    padding: 20px;
+    padding: 14px;
     border: 1px solid var(--color-border);
     border-radius: 12px;
     box-shadow: 0 3px 12px #00000003;
-    top: 20px;
+    top: 8px;
   }
   .meta-panel .panel-tabs {
-    margin: -20px -20px 20px;
+    margin: -14px -14px 10px;
     padding: 0 16px;
     gap: 0;
   }
   .panel-tabs .tab {
     flex: 1;
-    padding: 17px 6px 14px;
+    padding: 9px 6px;
     font-size: 12px;
     font-weight: 500;
   }
@@ -293,7 +299,7 @@ app-task-sequence.review-workspace-view {
     font-size: 12px;
   }
   .meta-panel app-item-comment-thread .comment-thread-shell {
-    margin-top: 20px;
+    margin-top: 10px;
   }
   .meta-panel app-item-comment-thread .comment-panel.card {
     margin: 0;
@@ -415,6 +421,9 @@ app-task-sequence.review-workspace-view {
     }
   }
   @media (max-width: 800px) {
+    .unit-actions .fill-review-height {
+      display: none;
+    }
     .review-workspace .nav-bar {
       flex-direction: column;
       align-items: stretch;
@@ -504,6 +513,63 @@ app-task-sequence.review-workspace-view {
     }
     app-root .app-main {
       padding: 20px 18px 0;
+    }
+  }
+}
+
+// Let wrapped controls and the page navigation take their natural height.
+// On narrow screens the two columns stack and the document scrolls as usual.
+@media (min-width: 801px) {
+  body:has(app-task-sequence.review-workspace-view .unit-layout.review-mode) {
+    app-root {
+      min-height: 100dvh;
+    }
+    app-root .app-main,
+    app-task-sequence,
+    .review-workspace,
+    .unit-embed,
+    app-unit-view {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+    }
+    .unit-layout.review-mode {
+      flex: 1;
+      min-height: 360px;
+      // Long coding instructions must scroll inside the panel, not size the grid.
+      contain: size;
+      grid-template-rows: minmax(0, 1fr);
+    }
+    .review-mode .meta-panel.card.split {
+      height: 100%;
+      max-height: 100%;
+      min-height: 0;
+    }
+    .review-mode .player-area {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      height: 100%;
+    }
+    .review-mode .player-container.card {
+      flex: 1;
+      height: auto;
+      min-height: 0;
+      container-type: size;
+    }
+    // Both panel states use the same unscaled iframe height (see #244).
+    .review-player-preview .player-preview-clip {
+      --review-player-reference-height: 100cqh;
+    }
+    .fill-height .review-player-preview .player-preview-clip {
+      --review-player-reference-height: calc(100cqh / var(--review-player-scale));
+    }
+    .unit-actions .fill-review-height[aria-pressed='true'] {
+      background: var(--color-primary);
+      color: var(--color-on-primary);
+    }
+    .review-mode .page-nav {
+      margin-top: 6px;
     }
   }
 }

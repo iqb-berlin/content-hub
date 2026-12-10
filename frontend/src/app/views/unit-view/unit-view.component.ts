@@ -145,6 +145,15 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
               }}
             </button>
             <button
+              type="button"
+              class="btn btn-outline btn-sm btn-state fill-review-height"
+              [attr.aria-pressed]="fillReviewHeight"
+              title="Nutzt die volle Höhe der Vorschau. Die Darstellung der Aufgabe kann sich dadurch ändern."
+              (click)="toggleReviewHeight()"
+            >
+              Höhe ausfüllen
+            </button>
+            <button
               class="btn btn-outline btn-sm btn-state"
               type="button"
               (click)="toggleReviewPanel()"
@@ -189,6 +198,7 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
           (reviewMode && !reviewPanelCollapsed) || (panelVisible && resolvedPanelMode === 'split')
         "
         [class.review-mode]="reviewMode"
+        [class.fill-height]="reviewMode && fillReviewHeight"
         [style.--review-panel-width.px]="reviewPanelWidth"
       >
         <div class="player-area" [class.print-mode]="printMode !== 'off'">
@@ -1176,6 +1186,7 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
   activeTab: 'comments' | 'transcripts' | 'metadata' | 'coding' | 'richtext' = 'metadata';
   isNarrowLayout = false;
   reviewPanelCollapsed = false;
+  fillReviewHeight = false;
   reviewCodingVisible = false;
   private activeReviewCoding?: ReviewCodingAsText;
   private reviewCodingTargets: ReviewPageCoding[] = [];
@@ -2041,6 +2052,10 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
   togglePanel() {
     if (!this.showMetadataToggle) return;
     this.panelVisible = !this.panelVisible;
+  }
+
+  toggleReviewHeight() {
+    this.fillReviewHeight = !this.fillReviewHeight;
   }
 
   toggleReviewPanel() {
