@@ -196,6 +196,12 @@ import { ItemCommentThreadComponent } from '../comment-thread/item-comment-threa
   ],
 })
 export class ItemViewComponent implements OnInit, OnDestroy {
+  @ViewChild(ItemCommentThreadComponent) private comments?: ItemCommentThreadComponent;
+
+  get hasPendingComments(): boolean {
+    return !!this.comments?.drafts.hasChanges;
+  }
+
   @ViewChild('playerFrame') playerFrame!: ElementRef<HTMLIFrameElement>;
 
   apId = '';

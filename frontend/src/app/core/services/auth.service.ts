@@ -106,6 +106,13 @@ export class AuthService {
     return !!this.getToken();
   }
 
+  get credentialApId(): string | null {
+    const payload = this.getTokenPayload(this.getToken());
+    if (payload?.['type'] !== 'credential') return null;
+    const id = payload['apId'] ?? payload['acpId'];
+    return typeof id === 'string' && id ? id : null;
+  }
+
   get isAdmin(): boolean {
     return this.currentUserSubject.value?.isAppAdmin ?? false;
   }

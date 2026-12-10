@@ -337,3 +337,51 @@ test('coding draft, publish and reader perspective remain consistent', async ({
     await readerContext.close();
   }
 });
+
+test('package switch preserves the original login until the target accepts its own credentials', async ({
+  page,
+}) => {
+  const target = '10000000-0000-4000-8000-000000000008';
+  const token = () => page.evaluate(() => localStorage.getItem('ch_token'));
+  await page.goto('/');
+  await expect(page.getByRole('link', { name: 'Mit Content-Hub-Konto anmelden' })).toBeVisible();
+  const first = page
+    .locator('.ap-card')
+    .filter({ has: page.getByRole('heading', { name: 'Browser E2E AP', exact: true }) });
+  await first.getByRole('button', { name: /Anmelden/ }).click();
+  await first.getByLabel('Benutzername').fill('e2e-reviewer');
+  await first.getByLabel('Kennwort').fill('Reviewer-E2E-123!');
+  await first.getByRole('button', { name: 'Zugang öffnen' }).click();
+  await expect(page).toHaveURL('/view/' + credentialAp);
+  const old = await token();
+  await page.getByRole('link', { name: 'Paket wechseln' }).click();
+  await expect(first).toContainText('Hier angemeldet');
+  const change = page
+    .locator('.ap-card')
+    .filter({ hasText: 'Browser Wechselpaket' })
+    .getByRole('button', { name: 'Zu diesem Paket wechseln' });
+  await change.click();
+  const dialog = page.getByRole('dialog', { name: /Browser Wechselpaket/ });
+  await dialog.getByLabel('Benutzername').fill('e2e-reviewer');
+  await dialog.getByLabel('Kennwort').fill('Reviewer-E2E-123!');
+  await dialog.getByRole('button', { name: 'Anmelden und wechseln' }).click();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  expect(await token()).toBe(old);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  expect(await token()).toBe(old);
+  await change.click();
+  await expect(dialog.getByLabel('Kennwort')).toHaveValue('');
+  await dialog.getByLabel('Benutzername').fill('switch-reviewer');
+  await dialog.getByLabel('Kennwort').fill('Reviewer-E2E-123!');
+  await dialog.getByRole('button', { name: 'Anmelden und wechseln' }).click();
+  await expect(page).toHaveURL('/view/' + target);
+  await page.reload();
+  await expect(page.locator('app-package-switch-link')).toContainText('Browser Wechselpaket');
+  const current = await token();
+  expect(current).not.toBe(old);
+  const previous = await page.request.get('/api/view/ap/' + credentialAp, {
+    headers: { Authorization: 'Bearer ' + current },
+  });
+  expect(previous.status()).toBe(403);
+});

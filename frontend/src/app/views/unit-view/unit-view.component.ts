@@ -1277,6 +1277,10 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
     return scopes.filter((scope) => scope.enabled);
   }
   readonly commentDrafts = new CommentThreadDrafts();
+
+  get hasPendingComments(): boolean {
+    return this.commentDrafts.hasChanges;
+  }
   commentSessionToken = 0;
   private commentIdentity: string | null = null;
   private authSubscription: Subscription | null = null;

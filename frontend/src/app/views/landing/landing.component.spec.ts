@@ -6,6 +6,7 @@ function createComponent(options?: {
   settings?: Record<string, unknown>;
   aps?: Record<string, unknown>[];
   auth?: Partial<{
+    credentialApId: string;
     isAdmin: boolean;
     isLoggedIn: boolean;
     hasApRole: (apId: string, role: string) => boolean;
@@ -62,6 +63,23 @@ describe('LandingComponent', () => {
     expect(component.activeLegalDialog).toBe(true);
     expect(component.activeLegalTitle).toBe('Datenschutz');
     expect(component.activeLegalContent).toContain('<strong>Datenschutz</strong>');
+  });
+
+  it('keeps other package logins available without requesting central account roles', () => {
+    const aps = ['a', 'b'].map((id) => ({
+      id,
+      name: id,
+      accessModel: 'CREDENTIALS_LIST',
+      requiresLogin: true,
+    }));
+    const { component, api } = createComponent({
+      aps,
+      auth: { isLoggedIn: true, credentialApId: 'a' },
+    });
+    component.ngOnInit();
+    expect(api.getAps).not.toHaveBeenCalled();
+    expect(component.credentialApId).toBe('a');
+    expect(component.aps).toEqual(aps);
   });
 
   it('loads only public aps for logged-out visitors', () => {

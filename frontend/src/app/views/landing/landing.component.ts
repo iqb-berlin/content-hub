@@ -1,7 +1,8 @@
-import { Component, OnInit } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
+import { Component, OnInit, AfterViewInit, OnDestroy, ElementRef, ViewChild } from '@angular/core';
 import { RouterLink, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
-import { forkJoin, map } from 'rxjs';
+import { forkJoin, map, Subscription } from 'rxjs';
 import { ApiService } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
 import { PublicAp, Ap } from '../../core/models/api.models';
@@ -10,7 +11,7 @@ import { renderMarkdownContent } from '../../core/utils/markdown.util';
 @Component({
   selector: 'app-landing',
   standalone: true,
-  imports: [RouterLink, FormsModule],
+  imports: [RouterLink, FormsModule, NgTemplateOutlet],
   template: `
     <div class="landing">
       <!-- Hero -->
@@ -26,10 +27,14 @@ import { renderMarkdownContent } from '../../core/utils/markdown.util';
 
       <!-- AP grid -->
       <section class="ap-section">
-        <h2>Verfügbare Pakete</h2>
+        <h2 #packages id="pakete" tabindex="-1">Verfügbare Pakete</h2>
+        @let activeId = credentialApId;
+        @if (!isLoggedIn) {
+          <p>Mit Zugangsdaten für ein Paket melden Sie sich direkt beim jeweiligen Paket an.</p>
+        }
         <div class="ap-grid">
           @for (ap of aps; track ap.id) {
-            <div class="card ap-card">
+            <div class="card ap-card" [class.active-package]="ap.id === activeId">
               <div class="ap-card-header">
                 <span
                   class="badge"
@@ -43,7 +48,9 @@ import { renderMarkdownContent } from '../../core/utils/markdown.util';
                   "
                   [class.badge-warning]="ap.accessModel === 'ADMIN'"
                 >
-                  @if (ap.accessModel === 'PUBLIC') {
+                  @if (ap.id === activeId) {
+                    ✓ Hier angemeldet
+                  } @else if (ap.accessModel === 'PUBLIC') {
                     Öffentlich
                   } @else if (ap.accessModel === 'CREDENTIALS_LIST') {
                     Zugangsdaten erforderlich
@@ -59,57 +66,15 @@ import { renderMarkdownContent } from '../../core/utils/markdown.util';
               <h3>{{ ap.name }}</h3>
               <p class="desc">{{ ap.description || 'Keine Beschreibung verfügbar.' }}</p>
               <div class="card-footer">
-                @if (ap.accessModel === 'CREDENTIALS_LIST' && !isLoggedIn) {
+                @if (ap.id === activeId) {
+                  <a [routerLink]="['/view', ap.id]" class="btn btn-primary">Paket öffnen</a>
+                } @else if (activeId && ap.accessModel === 'CREDENTIALS_LIST') {
+                  <button class="btn btn-outline" (click)="openSwitch(ap)" aria-haspopup="dialog">
+                    Zu diesem Paket wechseln
+                  </button>
+                } @else if (ap.accessModel === 'CREDENTIALS_LIST' && !isLoggedIn) {
                   @if (loginApId === ap.id) {
-                    <!-- Inline login form -->
-                    <div class="inline-login-form">
-                      @if (loginError) {
-                        <div class="login-error">{{ loginError }}</div>
-                      }
-                      <form (ngSubmit)="onLoginSubmit(ap.id)">
-                        <div class="login-fields">
-                          <input
-                            type="text"
-                            [(ngModel)]="loginUsername"
-                            name="username"
-                            placeholder="Benutzername"
-                            class="login-input"
-                            [disabled]="loginLoading"
-                            required
-                          />
-                          <input
-                            type="password"
-                            [(ngModel)]="loginPassword"
-                            name="password"
-                            placeholder="Kennwort"
-                            class="login-input"
-                            [disabled]="loginLoading"
-                            required
-                          />
-                        </div>
-                        <div class="login-actions">
-                          <button
-                            type="submit"
-                            class="btn btn-primary btn-sm"
-                            [disabled]="loginLoading || !loginUsername || !loginPassword"
-                          >
-                            @if (loginLoading) {
-                              <span class="spinner-inline"></span> Anmelden...
-                            } @else {
-                              Zugang öffnen
-                            }
-                          </button>
-                          <button
-                            type="button"
-                            class="btn btn-outline btn-sm"
-                            [disabled]="loginLoading"
-                            (click)="cancelLogin()"
-                          >
-                            Abbrechen
-                          </button>
-                        </div>
-                      </form>
-                    </div>
+                    <ng-container *ngTemplateOutlet="loginForm; context: { $implicit: ap.id }" />
                   } @else {
                     <!-- Show login button -->
                     <button class="btn btn-primary" (click)="showLoginForm(ap.id)">
@@ -162,6 +127,70 @@ import { renderMarkdownContent } from '../../core/utils/markdown.util';
         <p class="footer-credit">IQB · Humboldt-Universität zu Berlin</p>
       </footer>
 
+      <ng-template #loginForm let-apId>
+        <div class="inline-login-form">
+          @if (loginError) {
+            <div class="login-error" role="alert">{{ loginError }}</div>
+          }
+          <form (ngSubmit)="onLoginSubmit(apId)">
+            <div class="login-fields">
+              <input
+                type="text"
+                [(ngModel)]="loginUsername"
+                name="username"
+                placeholder="Benutzername"
+                aria-label="Benutzername"
+                autocomplete="username"
+                class="login-input"
+                [disabled]="loginLoading"
+                required
+              />
+              <input
+                type="password"
+                [(ngModel)]="loginPassword"
+                name="password"
+                placeholder="Kennwort"
+                aria-label="Kennwort"
+                autocomplete="current-password"
+                class="login-input"
+                [disabled]="loginLoading"
+                required
+              />
+            </div>
+            <div class="login-actions">
+              <button
+                type="submit"
+                class="btn btn-primary btn-sm"
+                [disabled]="loginLoading || !loginUsername || !loginPassword"
+              >
+                @if (loginLoading) {
+                  <span class="spinner-inline"></span> Anmelden...
+                } @else {
+                  {{ credentialApId ? 'Anmelden und wechseln' : 'Zugang öffnen' }}
+                }
+              </button>
+              <button
+                type="button"
+                class="btn btn-outline btn-sm"
+                [disabled]="loginLoading"
+                (click)="cancelLogin()"
+              >
+                Abbrechen
+              </button>
+            </div>
+          </form>
+        </div>
+      </ng-template>
+      <dialog #switchDialog aria-labelledby="switch-title" (cancel)="onDialogCancel($event)">
+        @if (credentialApId) {
+          <h2 id="switch-title">Zu „{{ switchTarget?.name }}“ wechseln</h2>
+          <p>
+            Geben Sie die Zugangsdaten für dieses Paket ein. Ihre bisherige Anmeldung endet erst,
+            wenn die neue Anmeldung erfolgreich ist.
+          </p>
+          <ng-container *ngTemplateOutlet="loginForm; context: { $implicit: switchTarget?.id }" />
+        }
+      </dialog>
       <!-- Legal dialog overlay -->
       @if (activeLegalDialog) {
         <div class="dialog-overlay" (click)="closeLegalDialog()">
@@ -234,7 +263,7 @@ import { renderMarkdownContent } from '../../core/utils/markdown.util';
       }
       .ap-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
         gap: 20px;
       }
 
@@ -356,7 +385,31 @@ import { renderMarkdownContent } from '../../core/utils/markdown.util';
         font-size: 0.95rem;
       }
 
-      /* Inline login form styles */
+      .active-package {
+        border-color: var(--color-primary);
+        outline: 1px solid var(--color-primary);
+      }
+      .ap-section > p,
+      dialog p {
+        margin-bottom: 16px;
+      }
+      dialog {
+        margin: auto;
+        width: min(30rem, 94vw);
+        padding: 24px;
+        border: 0;
+        border-radius: var(--radius);
+        background: var(--color-surface);
+        color: var(--color-text);
+        overflow-wrap: anywhere;
+      }
+      dialog::backdrop {
+        background: rgb(20 30 48 / 45%);
+      }
+      .login-actions {
+        flex-wrap: wrap;
+      }
+      /* Shared package login form */
       .inline-login-form {
         width: 100%;
       }
@@ -408,7 +461,35 @@ import { renderMarkdownContent } from '../../core/utils/markdown.util';
     `,
   ],
 })
-export class LandingComponent implements OnInit {
+export class LandingComponent implements OnInit, AfterViewInit, OnDestroy {
+  private loginRequest?: Subscription;
+
+  ngOnDestroy() {
+    this.loginRequest?.unsubscribe();
+  }
+  @ViewChild('packages') packages!: ElementRef<HTMLElement>;
+  @ViewChild('switchDialog') switchDialog!: ElementRef<HTMLDialogElement>;
+  switchTarget: PublicAp | null = null;
+
+  get credentialApId(): string | null {
+    return this.authService.credentialApId;
+  }
+
+  ngAfterViewInit() {
+    if (this.router.url.endsWith('#pakete')) this.packages.nativeElement.focus();
+  }
+
+  openSwitch(ap: PublicAp) {
+    this.showLoginForm(ap.id);
+    this.switchTarget = ap;
+    this.switchDialog.nativeElement.showModal();
+  }
+
+  onDialogCancel(event: Event) {
+    event.preventDefault();
+    if (!this.loginLoading) this.cancelLogin();
+  }
+
   aps: PublicAp[] = [];
   landingHtml: string | null = null;
   imprintHtml: string | null = null;
@@ -443,7 +524,7 @@ export class LandingComponent implements OnInit {
             this.mergeForAdmin(publicAps, allAps),
           ),
         )
-      : this.authService.isLoggedIn
+      : this.authService.isLoggedIn && !this.credentialApId
         ? forkJoin({ public: this.api.getPublicAps(), all: this.api.getAps() }).pipe(
             map(({ public: publicAps, all: allAps }: { public: PublicAp[]; all: Ap[] }) =>
               this.mergeForLoggedUsers(publicAps, allAps),
@@ -493,6 +574,10 @@ export class LandingComponent implements OnInit {
   }
 
   cancelLogin() {
+    if (this.switchTarget) {
+      this.switchDialog.nativeElement.close();
+      this.switchTarget = null;
+    }
     this.loginApId = null;
     this.loginUsername = '';
     this.loginPassword = '';
@@ -501,21 +586,26 @@ export class LandingComponent implements OnInit {
   }
 
   onLoginSubmit(apId: string) {
-    if (!this.loginUsername || !this.loginPassword || this.loginLoading) return;
+    if (!apId || !this.loginUsername || !this.loginPassword || this.loginLoading) return;
 
     this.loginLoading = true;
     this.loginError = '';
 
-    this.authService.credentialLogin(apId, this.loginUsername, this.loginPassword).subscribe({
-      next: () => {
-        this.loginLoading = false;
-        this.router.navigate([this.isManagerForAp(apId) ? '/manage' : '/view', apId]);
-      },
-      error: (err) => {
-        this.loginError = err.error?.message || 'Anmeldung fehlgeschlagen';
-        this.loginLoading = false;
-      },
-    });
+    this.loginRequest = this.authService
+      .credentialLogin(apId, this.loginUsername, this.loginPassword)
+      .subscribe({
+        next: () => {
+          this.cancelLogin();
+          this.router.navigate([this.isManagerForAp(apId) ? '/manage' : '/view', apId]);
+        },
+        error: (err) => {
+          this.loginError =
+            err.status === 401
+              ? 'Anmeldung fehlgeschlagen. Bitte prüfen Sie die Zugangsdaten für dieses Paket.'
+              : err.error?.message || 'Anmeldung fehlgeschlagen';
+          this.loginLoading = false;
+        },
+      });
   }
 
   isManagerForAp(apId: string): boolean {
