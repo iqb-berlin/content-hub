@@ -11,6 +11,16 @@ export class CommentThreadDrafts {
   readonly selectedGroups = new Map<string, string>();
   readonly expandedThreads = new Map<string, Set<string>>();
 
+  get hasChanges(): boolean {
+    return (
+      [...this.newComments.values(), ...this.replies.values()].some((text) => !!text.trim()) ||
+      [...this.edits.values()].some(
+        ({ comment, text, categoryId }) =>
+          text !== comment.commentText || (categoryId || '') !== (comment.categoryId || ''),
+      )
+    );
+  }
+
   clear(): void {
     this.newComments.clear();
     this.replies.clear();

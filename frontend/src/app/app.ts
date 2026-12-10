@@ -1,4 +1,5 @@
 import { Component, OnInit, OnDestroy } from '@angular/core';
+import { PackageSwitchLinkComponent } from './shared/components/package-switch-link.component';
 import { RouterOutlet, RouterLink, Router } from '@angular/router';
 import { AuthService } from './core/services/auth.service';
 import { ApiService } from './core/services/api.service';
@@ -9,7 +10,7 @@ import { BuildVersion } from './core/models/api.models';
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [RouterOutlet, RouterLink],
+  imports: [RouterOutlet, RouterLink, PackageSwitchLinkComponent],
   template: `
     <header class="app-header">
       <a routerLink="/" class="header-left logo" aria-label="Content Hub – Startseite">
@@ -44,9 +45,14 @@ import { BuildVersion } from './core/models/api.models';
               🔒
             </button>
           }
+          @if (auth.credentialApId; as apId) {
+            @if (!onStartPage) {
+              <app-package-switch-link [apId]="apId" />
+            }
+          }
           <button class="btn-logout" (click)="logout()">Abmelden</button>
         } @else {
-          <a routerLink="/login">Anmelden</a>
+          <a routerLink="/login">Mit Content-Hub-Konto anmelden</a>
         }
       </nav>
     </header>
@@ -225,6 +231,10 @@ export class AppComponent implements OnInit, OnDestroy {
     private router: Router,
     private api: ApiService,
   ) {}
+
+  get onStartPage(): boolean {
+    return this.router.url.split(/[?#]/)[0] === '/';
+  }
 
   ngOnInit() {
     window.addEventListener('ch-settings-updated', this.settingsUpdatedListener as EventListener);

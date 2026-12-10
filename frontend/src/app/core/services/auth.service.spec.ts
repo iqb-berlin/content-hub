@@ -222,6 +222,30 @@ describe('AuthService', () => {
   });
 
   describe('credentialLogin', () => {
+    it('keeps the active package on failure and changes it only after successful login', () => {
+      const first = createJwt('a', 'credential', 'ap1');
+      localStorage.setItem('ch_token', first);
+      httpClientMock.post.mockReturnValueOnce(throwError(() => ({ status: 401 })));
+      service.credentialLogin('ap2', 'reader', 'incorrect').subscribe({ error: () => undefined });
+      expect(service.getToken()).toBe(first);
+      expect(service.credentialApId).toBe('ap1');
+      httpClientMock.post.mockReturnValueOnce(
+        of({ accessToken: createJwt('b', 'credential', 'ap2') }),
+      );
+      service.credentialLogin('ap2', 'reader', 'correct').subscribe();
+      expect(service.credentialApId).toBe('ap2');
+    });
+
+    it('only treats package credentials as a package session', () => {
+      localStorage.setItem('ch_token', createJwt('a', 'user', 'ap1'));
+      expect(service.credentialApId).toBeNull();
+      localStorage.setItem(
+        'ch_token',
+        'header.' + btoa(JSON.stringify({ type: 'credential', acpId: 'legacy' })) + '.signature',
+      );
+      expect(service.credentialApId).toBe('legacy');
+    });
+
     it('should store token on successful credential login', () => {
       const response: CredentialLoginResponse = {
         accessToken: 'cred-token',
