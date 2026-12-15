@@ -9,9 +9,9 @@ describe('packageSwitchGuard', () => {
     vi.restoreAllMocks();
   });
 
-  function leave(hasPendingComments: boolean, url: string, credentialApId: string | null = 'a') {
+  function leave(hasPendingComments: boolean, url: string, hasCredentialSession = true) {
     const injector = Injector.create({
-      providers: [{ provide: AuthService, useValue: { credentialApId } }],
+      providers: [{ provide: AuthService, useValue: { hasCredentialSession } }],
     });
     return runInInjectionContext(injector, () =>
       packageSwitchGuard(
@@ -37,7 +37,7 @@ describe('packageSwitchGuard', () => {
     const confirm = vi.spyOn(window, 'confirm');
     expect(leave(false, '/')).toBe(true);
     expect(leave(true, '/view/a')).toBe(true);
-    expect(leave(true, '/', null)).toBe(true);
+    expect(leave(true, '/', false)).toBe(true);
     expect(confirm).not.toHaveBeenCalled();
   });
 });

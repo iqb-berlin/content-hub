@@ -463,9 +463,11 @@ import { renderMarkdownContent } from '../../core/utils/markdown.util';
 })
 export class LandingComponent implements OnInit, AfterViewInit, OnDestroy {
   private loginRequest?: Subscription;
+  private expiryTimer?: ReturnType<typeof setTimeout>;
 
   ngOnDestroy() {
     this.loginRequest?.unsubscribe();
+    clearTimeout(this.expiryTimer);
   }
   @ViewChild('packages') packages!: ElementRef<HTMLElement>;
   @ViewChild('switchDialog') switchDialog!: ElementRef<HTMLDialogElement>;
@@ -518,6 +520,7 @@ export class LandingComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   ngOnInit() {
+    this.checkPackageExpiry();
     const apsRequest = this.authService.isAdmin
       ? forkJoin({ public: this.api.getPublicAps(), all: this.api.getAps() }).pipe(
           map(({ public: publicAps, all: allAps }: { public: PublicAp[]; all: Ap[] }) =>
@@ -542,6 +545,24 @@ export class LandingComponent implements OnInit, AfterViewInit, OnDestroy {
       this.privacyHtml = renderMarkdownContent(settings.privacyHtml);
       this.accessibilityHtml = renderMarkdownContent(settings.accessibilityHtml);
     });
+  }
+
+  private checkPackageExpiry() {
+    const remaining = this.authService.credentialSessionRemainingMs;
+    if (remaining == null) return;
+    if (remaining === 0) {
+      if (this.switchTarget) {
+        this.switchDialog.nativeElement.close();
+        this.switchTarget = null;
+      }
+      this.authService.clearSession(false);
+      return;
+    }
+    // Recheck the current session when the timer fires, including after a package change.
+    this.expiryTimer = setTimeout(
+      () => this.checkPackageExpiry(),
+      Math.min(remaining, 2_147_483_647),
+    );
   }
 
   showLegalDialog(type: 'imprint' | 'privacy' | 'accessibility') {

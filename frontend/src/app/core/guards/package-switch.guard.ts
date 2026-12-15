@@ -7,13 +7,12 @@ export const packageSwitchGuard: CanDeactivateFn<{ hasPendingComments: boolean }
   _route,
   _current,
   next,
-) => {
-  // The logo also leads to the package overview. Warn before destroying the review.
-  if (next.url.split(/[?#]/)[0] !== '/' || !inject(AuthService).credentialApId) return true;
-  return (
-    !component.hasPendingComments ||
-    window.confirm(
-      'Beim Verlassen gehen ungespeicherte Kommentare und Antworten verloren. Trotzdem zur Paketübersicht wechseln?',
-    )
+) => !component.hasPendingComments || confirmDiscardPackageComments(next.url);
+
+export function confirmDiscardPackageComments(nextUrl: string): boolean {
+  // Even if the session just expired, the editor still holds the unsent text.
+  if (nextUrl.split(/[?#]/)[0] !== '/' || !inject(AuthService).hasCredentialSession) return true;
+  return window.confirm(
+    'Beim Verlassen gehen ungespeicherte Kommentare und Antworten verloren. Trotzdem zur Paketübersicht wechseln?',
   );
-};
+}

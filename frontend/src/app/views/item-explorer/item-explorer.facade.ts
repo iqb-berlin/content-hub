@@ -386,6 +386,9 @@ export class ItemExplorerFacade implements OnDestroy {
   get itemCommentSessionToken() {
     return this.comments.itemCommentSessionToken;
   }
+  get commentDrafts() {
+    return this.comments.drafts;
+  }
   commentThreadInitiallyOpen = false;
   get commentExportInProgress() {
     return this.comments.commentExportInProgress;

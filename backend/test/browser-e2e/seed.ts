@@ -137,6 +137,8 @@ async function seed(): Promise<void> {
           enableItemListFilter: true,
           enableItemListSort: true,
           enableItemClick: true,
+          enableCommenting: true,
+          commentTargets: ["ITEM"],
           persistUserPreferences: true,
           enableItemCollections: true,
         },

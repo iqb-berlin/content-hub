@@ -41,6 +41,7 @@ export class AuthService {
   private oidcRefreshTimeout: ReturnType<typeof setTimeout> | null = null;
   private oidcRefreshPromise: Promise<void> | null = null;
   private currentUserSubject = new BehaviorSubject<UserProfile | null>(null);
+  private cachedSession?: { token: string | null; credential: Record<string, unknown> | null };
   private readonly tokenStorageListener = (event: StorageEvent) => {
     if (event.key === this.tokenKey && event.newValue) {
       this.pendingPersonalSessionStorage.activateIdentityFromToken(event.newValue);
@@ -66,7 +67,11 @@ export class AuthService {
       return;
     }
 
-    if (this.isCredentialToken(token)) {
+    if (this.hasCredentialSession) {
+      if (this.credentialSessionRemainingMs === 0) {
+        this.performLogout(false);
+        return;
+      }
       this.switchToCredentialSession();
       return;
     }
@@ -102,13 +107,36 @@ export class AuthService {
     }
   }
 
+  // The header and every package card read these getters during change detection.
+  // Cache the claims for the current token, never the time-dependent validity.
+  private get session() {
+    const token = this.getToken();
+    if (this.cachedSession?.token !== token) {
+      const payload = this.getTokenPayload(token);
+      this.cachedSession = {
+        token,
+        credential: payload?.['type'] === 'credential' ? payload : null,
+      };
+    }
+    return this.cachedSession;
+  }
+
+  get hasCredentialSession(): boolean {
+    return !!this.session.credential;
+  }
+
   get isLoggedIn(): boolean {
-    return !!this.getToken();
+    return !!this.session.token && this.credentialSessionRemainingMs !== 0;
+  }
+
+  get credentialSessionRemainingMs(): number | null {
+    const expires = this.session.credential?.['exp'];
+    return typeof expires === 'number' ? Math.max(0, expires * 1000 - Date.now()) : null;
   }
 
   get credentialApId(): string | null {
-    const payload = this.getTokenPayload(this.getToken());
-    if (payload?.['type'] !== 'credential') return null;
+    const payload = this.session.credential;
+    if (!payload || this.credentialSessionRemainingMs === 0) return null;
     const id = payload['apId'] ?? payload['acpId'];
     return typeof id === 'string' && id ? id : null;
   }
@@ -610,10 +638,6 @@ export class AuthService {
     sessionStorage.removeItem(this.OIDC_REDIRECT_KEY);
     sessionStorage.removeItem(this.OIDC_STATE_KEY);
     sessionStorage.removeItem(this.OIDC_CODE_VERIFIER_KEY);
-  }
-
-  private isCredentialToken(token: string | null): boolean {
-    return this.getTokenPayload(token)?.['type'] === 'credential';
   }
 
   private getPrimaryOidcToken(): string | null {

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, Page, test } from '@playwright/test';
 import { journeyUnitId, journeyUnitName } from '../../test-fixtures/browser-journey-package';
 import { installOidcSession } from './oidc-test-session';
 
@@ -338,13 +338,7 @@ test('coding draft, publish and reader perspective remain consistent', async ({
   }
 });
 
-test('package switch preserves the original login until the target accepts its own credentials', async ({
-  page,
-}) => {
-  const target = '10000000-0000-4000-8000-000000000008';
-  const token = () => page.evaluate(() => localStorage.getItem('ch_token'));
-  await page.goto('/');
-  await expect(page.getByRole('link', { name: 'Mit Content-Hub-Konto anmelden' })).toBeVisible();
+async function loginToFirstPackage(page: Page) {
   const first = page
     .locator('.ap-card')
     .filter({ has: page.getByRole('heading', { name: 'Browser E2E AP', exact: true }) });
@@ -353,6 +347,59 @@ test('package switch preserves the original login until the target accepts its o
   await first.getByLabel('Kennwort').fill('Reviewer-E2E-123!');
   await first.getByRole('button', { name: 'Zugang öffnen' }).click();
   await expect(page).toHaveURL('/view/' + credentialAp);
+  return first;
+}
+
+test('package switch protects an unsent item explorer comment until discard is confirmed', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await loginToFirstPackage(page);
+  await page.getByRole('link', { name: /Item-Explorer/ }).click();
+  await page.locator('tbody tr').first().click();
+  await page.getByRole('button', { name: /Kommentare \(/ }).click();
+  const editor = page.getByPlaceholder('Kommentar zu diesem Item …');
+  await editor.fill('Noch nicht abgeschickt');
+  await expect(page.getByRole('button', { name: 'Kommentieren', exact: true })).toBeEnabled();
+
+  const prompts: string[] = [];
+  page.on('dialog', async (dialog) => {
+    prompts.push(dialog.message());
+    if (prompts.length === 1) await dialog.dismiss();
+    else await dialog.accept();
+  });
+  const switchLink = page.getByRole('link', { name: 'Paket wechseln' });
+  await switchLink.click();
+  await expect(page).toHaveURL('/view/' + credentialAp + '/item-explorer');
+  await expect(editor).toHaveValue('Noch nicht abgeschickt');
+  expect(prompts).toEqual([expect.stringContaining('ungespeicherte Kommentare')]);
+  await switchLink.click();
+  await expect(page).toHaveURL('/#pakete');
+  expect(prompts).toHaveLength(2);
+});
+
+test('an expired package login can be renewed directly from the overview', async ({ page }) => {
+  await page.goto('/');
+  const first = await loginToFirstPackage(page);
+  // Advance only the browser clock past the default 24-hour session.
+  await page.clock.setFixedTime(new Date(Date.now() + 25 * 60 * 60 * 1000));
+  await page.goto('/');
+  await expect(first.getByRole('button', { name: /Anmelden/ })).toBeVisible();
+  await expect(first).not.toContainText('Hier angemeldet');
+  await expect(page.getByRole('button', { name: 'Abmelden' })).toHaveCount(0);
+  await page.clock.setFixedTime(new Date());
+  await loginToFirstPackage(page);
+  await expect(page.getByRole('heading', { name: 'Browser E2E AP', exact: true })).toBeVisible();
+});
+
+test('package switch preserves the original login until the target accepts its own credentials', async ({
+  page,
+}) => {
+  const target = '10000000-0000-4000-8000-000000000008';
+  const token = () => page.evaluate(() => localStorage.getItem('ch_token'));
+  await page.goto('/');
+  await expect(page.getByRole('link', { name: 'Mit Content-Hub-Konto anmelden' })).toBeVisible();
+  const first = await loginToFirstPackage(page);
   const old = await token();
   await page.getByRole('link', { name: 'Paket wechseln' }).click();
   await expect(first).toContainText('Hier angemeldet');

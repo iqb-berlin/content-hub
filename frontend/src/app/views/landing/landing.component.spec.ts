@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { of } from 'rxjs';
 import { LandingComponent } from './landing.component';
 
@@ -7,6 +7,7 @@ function createComponent(options?: {
   aps?: Record<string, unknown>[];
   auth?: Partial<{
     credentialApId: string;
+    credentialSessionRemainingMs: number | null;
     isAdmin: boolean;
     isLoggedIn: boolean;
     hasApRole: (apId: string, role: string) => boolean;
@@ -26,6 +27,8 @@ function createComponent(options?: {
     getAps: vi.fn().mockReturnValue(of([])),
   };
   const authService = {
+    credentialSessionRemainingMs: null as number | null,
+    clearSession: vi.fn(),
     isAdmin: false,
     isLoggedIn: false,
     hasApRole: vi.fn(() => false),
@@ -37,11 +40,66 @@ function createComponent(options?: {
 
   return {
     api,
+    authService,
     component: new LandingComponent(api as any, authService as any, router as any),
   };
 }
 
 describe('LandingComponent', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('expires an open overview locally and never clears a newer package login', () => {
+    vi.useFakeTimers();
+    const { component, authService } = createComponent({
+      auth: { isLoggedIn: true, credentialApId: 'a', credentialSessionRemainingMs: 1000 },
+    });
+    component.ngOnInit();
+    authService.credentialApId = 'b';
+    authService.credentialSessionRemainingMs = 2000;
+    vi.advanceTimersByTime(1000);
+    expect(authService.clearSession).not.toHaveBeenCalled();
+
+    authService.credentialSessionRemainingMs = 0;
+    vi.advanceTimersByTime(2000);
+    expect(authService.clearSession).toHaveBeenCalledWith(false);
+    component.ngOnDestroy();
+  });
+
+  it('closes the switch dialog on expiry and keeps the target login available inline', () => {
+    vi.useFakeTimers();
+    const { component, authService } = createComponent({
+      auth: { isLoggedIn: true, credentialApId: 'a', credentialSessionRemainingMs: 1000 },
+    });
+    const dialog = document.createElement('dialog');
+    dialog.showModal = vi.fn();
+    dialog.close = vi.fn();
+    component.switchDialog = { nativeElement: dialog };
+    component.ngOnInit();
+    component.openSwitch({ id: 'b', name: 'B', accessModel: 'CREDENTIALS_LIST' });
+    expect(dialog.showModal).toHaveBeenCalledOnce();
+
+    authService.credentialSessionRemainingMs = 0;
+    vi.advanceTimersByTime(1000);
+    expect(dialog.close).toHaveBeenCalledOnce();
+    expect(component.switchTarget).toBeNull();
+    expect(component.loginApId).toBe('b');
+    component.ngOnDestroy();
+  });
+
+  it('stops the package expiry timer when leaving the overview', () => {
+    vi.useFakeTimers();
+    const { component, authService } = createComponent({
+      auth: { isLoggedIn: true, credentialApId: 'a', credentialSessionRemainingMs: 1000 },
+    });
+    component.ngOnInit();
+    component.ngOnDestroy();
+    authService.credentialSessionRemainingMs = 0;
+    vi.advanceTimersByTime(1000);
+    expect(authService.clearSession).not.toHaveBeenCalled();
+  });
+
   it('renders markdown and sanitizes legacy html content from public settings', () => {
     const { component } = createComponent();
 

@@ -307,6 +307,18 @@ describe('ItemExplorerFacade automatic comment refresh', () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
+  it('exposes pending drafts from both the item preview and the coding dialog', () => {
+    component.previewViewModel.commentDrafts.newComments.set('item', 'Noch offen');
+    expect(component.commentDrafts.hasChanges).toBe(true);
+    component.previewViewModel.commentDrafts.newComments.delete('item');
+    expect(component.commentDrafts.hasChanges).toBe(false);
+
+    component.codingDialogViewModel.commentDrafts.replies.set('coding', 'Antwort');
+    expect(component.commentDrafts.hasChanges).toBe(true);
+    component.comments.itemCommentsEnabled = false;
+    (component as any).syncItemCommentCountSession();
+    expect(component.commentDrafts.hasChanges).toBe(false);
+  });
   it('refreshes counts and the selected thread every five seconds', () => {
     const token = component.comments.itemCommentRefreshToken;
     const sessionToken = component.comments.itemCommentSessionToken;

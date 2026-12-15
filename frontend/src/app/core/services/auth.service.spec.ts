@@ -4,13 +4,13 @@ import { AuthService } from './auth.service';
 import type { CredentialLoginResponse, UserProfile } from '../models/api.models';
 import { PendingPersonalSessionStorageService } from './pending-personal-session-storage.service';
 
-function createJwt(sub: string, type = 'user', apId = ''): string {
+function createJwt(sub: string, type = 'user', apId = '', lifetimeSeconds = 3600): string {
   const payload = btoa(
     JSON.stringify({
       sub,
       type,
       apId,
-      exp: Math.floor(Date.now() / 1000) + 3600,
+      exp: Math.floor(Date.now() / 1000) + lifetimeSeconds,
     }),
   )
     .replace(/\+/g, '-')
@@ -69,6 +69,7 @@ describe('AuthService', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     localStorage.clear();
     sessionStorage.clear();
     vi.unstubAllGlobals();
@@ -123,6 +124,37 @@ describe('AuthService', () => {
       expect(localStorage.getItem('ch_oidc_refresh_token')).toBeNull();
       expect(service.isLoggedIn).toBe(true);
       expect(service.currentUser).toBeNull();
+    });
+
+    it('discards an expired package login locally instead of restoring it', () => {
+      localStorage.setItem('ch_token', createJwt('a', 'credential', 'ap1', -1));
+      localStorage.setItem('ch_auth_type', 'credential');
+      service.initFromStorage();
+
+      expect(service.getToken()).toBeNull();
+      expect(localStorage.getItem('ch_auth_type')).toBeNull();
+      expect(service.isLoggedIn).toBe(false);
+      expect(service.credentialApId).toBeNull();
+      expect(httpClientMock.get).not.toHaveBeenCalled();
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
+    });
+
+    it('stops showing an active package at expiry without applying the OIDC refresh leeway', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-01-01T10:00:00Z'));
+      localStorage.setItem('ch_token', createJwt('a', 'credential', 'ap1', 1));
+      service.initFromStorage();
+
+      vi.advanceTimersByTime(999);
+      expect(service.isLoggedIn).toBe(true);
+      expect(service.credentialApId).toBe('ap1');
+      vi.advanceTimersByTime(1);
+      expect(service.isLoggedIn).toBe(false);
+      expect(service.credentialApId).toBeNull();
+
+      localStorage.setItem('ch_token', createJwt('b', 'oidc', '', -1));
+      expect(service.isLoggedIn).toBe(true);
+      expect(service.credentialSessionRemainingMs).toBeNull();
     });
 
     it('should skip profile load when no token exists in storage', () => {
