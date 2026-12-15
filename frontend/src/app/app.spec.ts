@@ -12,7 +12,7 @@ describe('AppComponent', () => {
     vi.stubGlobal('navigator', { locks: { request } });
     const auth = { hasCredentialSession: false };
     const component = new AppComponent(auth as any, {} as any, {} as any);
-    const view = { hasPendingComments: true, hasPendingPersonalChanges: false };
+    const view = { hasPendingComments: true, hasPendingExplorerChanges: false };
     const outlet = { isActivated: true, component: view };
     Object.assign(component, { outlet });
     component.ngAfterViewChecked();
@@ -28,14 +28,14 @@ describe('AppComponent', () => {
       expect.any(Function),
     );
     view.hasPendingComments = false;
-    view.hasPendingPersonalChanges = true;
+    view.hasPendingExplorerChanges = true;
     component.ngAfterViewChecked();
     expect(request).toHaveBeenCalledOnce();
-    view.hasPendingPersonalChanges = false;
+    view.hasPendingExplorerChanges = false;
     component.ngAfterViewChecked();
     await expect(request.mock.results[0].value).resolves.toBeUndefined();
 
-    view.hasPendingPersonalChanges = true;
+    view.hasPendingExplorerChanges = true;
     component.ngAfterViewChecked();
     expect(request).toHaveBeenCalledTimes(2);
     outlet.isActivated = false;

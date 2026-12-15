@@ -339,12 +339,12 @@ test('coding draft, publish and reader perspective remain consistent', async ({
   }
 });
 
-async function loginToFirstPackage(page: Page) {
+async function loginToFirstPackage(page: Page, username = 'e2e-reviewer') {
   const first = page
     .locator('.ap-card')
     .filter({ has: page.getByRole('heading', { name: 'Browser E2E AP', exact: true }) });
   await first.getByRole('button', { name: /Anmelden/ }).click();
-  await first.getByLabel('Benutzername').fill('e2e-reviewer');
+  await first.getByLabel('Benutzername').fill(username);
   await first.getByLabel('Kennwort').fill('Reviewer-E2E-123!');
   await first.getByRole('button', { name: 'Zugang öffnen' }).click();
   await expect(page).toHaveURL('/view/' + credentialAp);
@@ -438,6 +438,50 @@ test('package switch waits for a failed personal note save in another tab', asyn
   await expect(note).toHaveValue(text);
   await retry.click();
   await expect(page.getByText('Persönliche Änderungen gespeichert', { exact: true })).toBeVisible();
+  await other.bringToFront();
+  await submit.click();
+  await expect(other).toHaveURL('/view/' + switchAp);
+});
+
+test('package switch waits for a shared Explorer draft in another tab after a failed save', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/');
+  await loginToFirstPackage(page, 'e2e-explorer-editor');
+  await page.getByRole('link', { name: /Item-Explorer/ }).click();
+  const columns = page.getByRole('button', { name: 'Spalten verwalten' });
+  await columns.click();
+  const settings = page.locator('.column-manager-dialog');
+  const width = settings.getByLabel('Breite für Aufgabe', { exact: true });
+  const original = Number(await width.inputValue());
+  const changed = String(original < 570 ? original + 10 : original - 10);
+  await width.fill(changed);
+  const draftUrl = `/api/ap/${credentialAp}/item-explorer/draft`;
+  await page.route(draftUrl, (route) => route.fulfill({ status: 503 }), { times: 1 });
+  await settings.getByRole('button', { name: /Speichern/ }).click();
+  await expect(page.locator('.status-pill')).toHaveText('Fehler');
+
+  const other = await context.newPage();
+  const { dialog, submit } = await submitPackageSwitch(other);
+  await expect(dialog.getByRole('alert')).toContainText('Item-Explorer');
+  await page.bringToFront();
+  await expect(page.locator('app-package-switch-link')).toContainText('Browser E2E AP');
+  await columns.click();
+  await expect(width).toHaveValue(changed);
+  const retry = page.waitForResponse(draftUrl);
+  await settings.getByRole('button', { name: /Speichern/ }).click();
+  expect((await retry).ok()).toBe(true);
+  await expect(page.locator('.status-pill')).toHaveText('Ungespeichert');
+  await other.bringToFront();
+  await submit.click();
+  await expect(dialog.getByRole('alert')).toContainText('Item-Explorer');
+
+  // Discard the test change so the shared fixture keeps its original column widths.
+  await page.bringToFront();
+  await page.getByRole('link', { name: 'Paket wechseln' }).click();
+  await page.getByRole('button', { name: 'Nicht speichern' }).click();
+  await expect(page).toHaveURL('/#pakete');
   await other.bringToFront();
   await submit.click();
   await expect(other).toHaveURL('/view/' + switchAp);

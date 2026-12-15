@@ -1521,12 +1521,14 @@ describe('ItemExplorerFacade', () => {
       const leaving = component.canDeactivate();
       second.error(new Error('offline'));
       await expect(leaving).resolves.toBe(false);
+      expect(component.hasPendingExplorerChanges).toBe(true);
       expect(component.personalData.personalItemData['row-1'].note).toBe('latest');
       const retriedNavigation = component.canDeactivate();
       expect(patch).toHaveBeenNthCalledWith(3, 'ap-1', 'row-1', { note: 'latest' }, 'read-only');
       retry.next({});
       retry.complete();
       await expect(retriedNavigation).resolves.toBe(true);
+      expect(component.hasPendingExplorerChanges).toBe(false);
       expect(component.personalData.personalDataSaveState).toBe('saved');
       expect(component.personalData.personalItemData['row-1'].note).toBe('latest');
     } finally {
@@ -7217,6 +7219,44 @@ describe('ItemExplorerFacade', () => {
     } as any);
 
     expect(moveSelectedItem).toHaveBeenCalledWith(-1);
+  });
+
+  it('protects shared edits during save, after a failure and until publication', async () => {
+    const first = new Subject<ReturnType<typeof createExplorerEnvelope>>();
+    const clean = createExplorerEnvelope({ status: 'CLEAN' });
+    const patchItemExplorerDraft = vi
+      .fn()
+      .mockReturnValueOnce(first)
+      .mockReturnValueOnce(of(createExplorerEnvelope({ status: 'DIRTY' })));
+    const component = createFacade({
+      api: { patchItemExplorerDraft, saveItemExplorerDraft: () => of(clean) },
+    });
+    try {
+      (component as any).applySharedExplorerEnvelope(clean);
+      vi.spyOn(component, 'reloadItems').mockImplementation(() => undefined);
+      expect(component.hasPendingExplorerChanges).toBe(false);
+      component.draft.queueDraftPatch('UI_STATE_CHANGED', { ui: { sortField: 'itemId' } });
+      expect(component.hasPendingExplorerChanges).toBe(true);
+      const saving = component.draft.flushDraftPatch();
+      expect(component.hasPendingExplorerChanges).toBe(true);
+      first.error({ status: 503 });
+      await expect(saving).resolves.toMatchObject({ kind: 'failed' });
+      expect(component.hasPendingExplorerChanges).toBe(true);
+      await expect(component.draft.flushDraftPatch()).resolves.toMatchObject({ kind: 'applied' });
+      expect(component.hasPendingExplorerChanges).toBe(true);
+      await expect(component.saveExplorerDraft(true)).resolves.toBe(true);
+      expect(component.hasPendingExplorerChanges).toBe(false);
+    } finally {
+      destroyFacade(component);
+    }
+  });
+
+  it('does not block a reader on a shared draft they cannot publish', () => {
+    const component = createFacade();
+    component.draft.acceptEnvelope(createExplorerEnvelope({ status: 'DIRTY', canPublish: false }));
+    expect(component.hasPendingExplorerChanges).toBe(false);
+    expect(component.canDeactivate()).toBe(true);
+    destroyFacade(component);
   });
 
   it('keeps review and discard closed when there are no unpublished changes', () => {

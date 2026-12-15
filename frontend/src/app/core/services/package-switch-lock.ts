@@ -16,7 +16,7 @@ export function allowPackageSwitch<T>(response: T): Observable<T> {
   if (!navigator.locks) {
     // Outside a secure context the browser cannot check other tabs for drafts.
     return window.confirm(
-      'Beim Paketwechsel gehen ungespeicherte Kommentare und persönliche Änderungen in anderen Tabs verloren. Trotzdem wechseln?',
+      'Beim Paketwechsel können in anderen Tabs ungespeicherte Kommentare, persönliche Änderungen und gemeinsame Änderungen im Item-Explorer verloren gehen. Trotzdem wechseln?',
     )
       ? of(response)
       : throwError(() => new PackageSwitchError('Paketwechsel abgebrochen.'));
@@ -29,7 +29,7 @@ export function allowPackageSwitch<T>(response: T): Observable<T> {
       .request(draftLock, { ifAvailable: true }, (lock) => {
         if (!lock) {
           throw new PackageSwitchError(
-            'In einem anderen Tab gibt es ungespeicherte Kommentare oder persönliche Änderungen. Speichern oder verwerfen Sie diese dort und versuchen Sie es erneut.',
+            'In einem anderen Tab sind noch Kommentare, persönliche Änderungen oder gemeinsame Änderungen im Item-Explorer offen. Speichern oder verwerfen Sie diese dort und versuchen Sie es erneut.',
           );
         }
         subscriber.next(response);

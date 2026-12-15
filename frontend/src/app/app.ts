@@ -281,7 +281,7 @@ export class AppComponent implements OnInit, AfterViewChecked, OnDestroy {
     return !!(
       view &&
       (('hasPendingComments' in view && view.hasPendingComments) ||
-        ('hasPendingPersonalChanges' in view && view.hasPendingPersonalChanges))
+        ('hasPendingExplorerChanges' in view && view.hasPendingExplorerChanges))
     );
   }
 

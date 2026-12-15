@@ -153,6 +153,12 @@ async function seed(): Promise<void> {
         capabilities: ["review:participate", "item-explorer:view"],
       }),
     );
+    await dataSource.getRepository(ApCredential).save({
+      accessConfigId: accessConfig.id,
+      username: "e2e-explorer-editor",
+      passwordHash: await bcrypt.hash(CREDENTIAL_PASSWORD, 4),
+      capabilities: ["review:participate", "item-explorer:edit"],
+    });
 
     // A separate package and identity exercise switching through the real login endpoint.
     const switchAp = await dataSource.getRepository(Ap).save({

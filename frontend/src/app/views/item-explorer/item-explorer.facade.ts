@@ -1553,9 +1553,16 @@ export class ItemExplorerFacade implements OnDestroy {
     this.tableDom = undefined;
   }
 
+  private get hasPendingSharedDraft(): boolean {
+    return this.canPublishExplorer && this.hasPendingDraftChanges();
+  }
+
+  get hasPendingExplorerChanges(): boolean {
+    return this.hasPendingSharedDraft || this.hasPendingPersonalItemDataChanges();
+  }
+
   handleBeforeUnload(event: BeforeUnloadEvent) {
-    const hasPendingSharedDraft = this.canPublishExplorer && this.hasPendingDraftChanges();
-    if (!hasPendingSharedDraft && !this.hasPendingPersonalItemDataChanges()) {
+    if (!this.hasPendingExplorerChanges) {
       return;
     }
     event.preventDefault();
@@ -1618,7 +1625,7 @@ export class ItemExplorerFacade implements OnDestroy {
   }
 
   private canDeactivateSharedExplorer(): boolean | Promise<boolean> {
-    if (!this.canPublishExplorer || !this.hasPendingDraftChanges()) {
+    if (!this.hasPendingSharedDraft) {
       return true;
     }
     return this.confirmLeaveWithUnsavedChanges();
