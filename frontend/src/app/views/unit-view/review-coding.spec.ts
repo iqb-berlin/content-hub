@@ -59,6 +59,58 @@ describe('compact review coding', () => {
     },
   );
 
+  it.each([
+    ['<ol><li><b>Berlin</b></li></ol>', true],
+    ['<ol start="2"><li>Berlin</li></ol>', false],
+    ['<ol><li value="2">Berlin</li></ol>', false],
+    ['<ul><li>Berlin</li></ul>', false],
+  ] as const)('compares list numbering independently of text formatting in %s', (html, same) => {
+    const general = '<ol><li>Berlin</li></ol>';
+    const [coding] = reviewCodingText([
+      {
+        id: 'A',
+        sourceType: 'BASE',
+        manualInstruction: general,
+        codes: [{ id: 1, manualInstruction: html }],
+      },
+    ]);
+    const compact = compactReviewCoding(coding, false);
+    expect(compact.manualInstructionText).toBe(same ? undefined : general);
+    expect(compact.codes[0].manualInstructionText).toBe(html);
+  });
+
+  it('keeps a nonzero exclusion with its own note before a broader matching rule', () => {
+    const [coding] = reviewCodingText([
+      {
+        id: 'A',
+        sourceType: 'BASE',
+        codeModel: 'MANUAL_AND_RULES',
+        codes: [
+          {
+            id: 9,
+            type: 'NO_CREDIT',
+            score: 0,
+            manualInstruction: 'Beispiel aus der Aufgabe ablehnen.',
+            ruleSets: [{ rules: [{ method: 'MATCH', parameters: ['Berlin'] }] }],
+          },
+          {
+            id: 1,
+            type: 'FULL_CREDIT',
+            score: 1,
+            ruleSets: [{ rules: [{ method: 'MATCH_REGEX', parameters: ['^B.+'] }] }],
+          },
+          { id: 0, type: 'RESIDUAL_AUTO', score: 0 },
+        ],
+      },
+    ]);
+    const compact = compactReviewCoding(coding, false);
+    expect(compact.codes.map((code) => code.id)).toEqual(['9', '1', '0']);
+    expect(compact.codes[0].manualInstructionText).toBe('Beispiel aus der Aufgabe ablehnen.');
+    expect(compact.codes[0].ruleSetDescriptions[0]).toContain('Berlin');
+    expect(compact.codes[1].ruleSetDescriptions[0]).toContain('^B.+');
+    expect(compact.codes[2].ruleSetDescriptions).toEqual([]);
+  });
+
   it('keeps labels alongside a general instruction even without an explicit code model', () => {
     const [coding] = reviewCodingText([
       {

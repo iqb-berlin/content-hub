@@ -33,17 +33,19 @@ Identische Anweisungen erscheinen je Variable einmal. Steht derselbe Hinweis
 bei der Variable und bei allen Codes, erscheint er über den Codes. Teilen sich
 einzelne Codes eine Anweisung, verweisen die weiteren Codes auf den ersten.
 Ein zusätzlicher allgemeiner Hinweis bleibt erhalten. Der Vergleich berücksichtigt
-Hoch- und Tiefstellungen und ignoriert Schriftgröße und Fettschrift. So bleiben
-10² und 102 unterscheidbar.
+Hoch- und Tiefstellungen sowie die Gliederung und Nummerierung von Listen.
+Schriftgröße und Fettschrift spielen dabei keine Rolle. So bleiben 10² und 102
+unterscheidbar, ebenso ein Eintrag „New York“ und zwei Einträge „New“ und „York“.
 
 **Siehe Musterlösung** erscheint erst, wenn der Player bereit ist und die Lösung
 für die jeweilige Variable in der aktuellen Ansicht darstellen kann. Die Suche
 findet diesen Verweis. Ausgeblendete Antworten liefern keine Treffer.
 Fehlen für eine richtige Antwort eine eigene Anweisung und eine darstellbare
 Lösung, erscheinen die verfügbaren Regeln mit allen Antwortalternativen.
-Das gilt auch bei allgemeinen Hinweisen und Anweisungen für falsche Antworten,
-unabhängig von deren Code-Nummer. Es gibt keinen Schalter zum Wechsel in die
-vollständige Ansicht.
+Ausdrückliche Ausnahmen bleiben neben diesen Regeln auch bei allgemeinen oder
+codespezifischen Hinweisen sichtbar. Gilt etwa der Bereich von −5 bis 5 mit
+Ausnahme der 0, erscheint auch die Ausschlussregel für 0.
+Es gibt keinen Schalter zum Wechsel in die vollständige Ansicht.
 
 ## Musterlösung im Aufgabenplayer
 

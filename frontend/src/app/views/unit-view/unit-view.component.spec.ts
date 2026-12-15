@@ -1,3 +1,4 @@
+import { CodingSchemeFactory } from '@iqb/responses';
 import type { VariableCodingData } from '@iqbspecs/coding-scheme';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -2026,6 +2027,83 @@ describe('UnitViewComponent', () => {
         await search('Musterlösung');
         expect(content.textContent).toContain('Siehe Musterlösung');
       });
+    });
+
+    describe('excluded answers and structured grading instructions', () => {
+      it.each([
+        ['FULL', 'RULES_ONLY', 'Nur den Zahlenwert bewerten.'],
+        ['COMPACT', 'RULES_ONLY', undefined],
+        ['COMPACT', 'RULES_ONLY', 'Nur den Zahlenwert bewerten.'],
+        ['COMPACT', 'MANUAL_AND_RULES', 'Nur den Zahlenwert bewerten.'],
+      ] as const)(
+        'keeps the explicit exclusion before the accepted range in %s, %s (note: %s)',
+        async (mode, codeModel, manualInstruction) => {
+          const variable: VariableCodingData = {
+            id: 'FIRST',
+            sourceType: 'BASE',
+            codeModel,
+            manualInstruction,
+            codes: [
+              {
+                id: 0,
+                type: 'NO_CREDIT',
+                score: 0,
+                ruleSets: [{ rules: [{ method: 'NUMERIC_MATCH', parameters: ['0'] }] }],
+              },
+              {
+                id: 1,
+                type: 'FULL_CREDIT',
+                score: 1,
+                ruleSets: [{ rules: [{ method: 'NUMERIC_FULL_RANGE', parameters: ['-5', '5'] }] }],
+              },
+              { id: 9, type: 'RESIDUAL_AUTO', score: 0 },
+            ],
+          };
+          const scores = ['-5', '0', '5', '6'].map(
+            (value) =>
+              CodingSchemeFactory.code(
+                [{ id: variable.id, value, status: 'VALUE_CHANGED' }],
+                [variable],
+              )[0].score,
+          );
+          expect(scores).toEqual([1, 0, 1, 0]);
+          const { panel } = await renderCoding(variable, mode);
+          expect(panel.textContent).not.toContain('Siehe Musterlösung');
+          expect(panel.textContent).toContain("mindestens '-5'");
+          expect(panel.textContent).toContain("maximal '5'");
+          expect(panel.textContent).toContain("Übereinstimmung (numerisch) mit '0'");
+        },
+      );
+
+      it.each(['FULL', 'COMPACT'] as const)(
+        'distinguishes one multi-word answer from separate list entries in %s',
+        async (mode) => {
+          const { panel } = await renderCoding(
+            {
+              codeModel: 'MANUAL_ONLY',
+              codes: [
+                {
+                  id: 1,
+                  type: 'FULL_CREDIT',
+                  score: 1,
+                  manualInstruction: '<ul><li>New York</li></ul>',
+                },
+                {
+                  id: 0,
+                  type: 'NO_CREDIT',
+                  score: 0,
+                  manualInstruction: '<ul><li>New</li><li>York</li></ul>',
+                },
+              ],
+            },
+            mode,
+          );
+          const lists = Array.from(panel.querySelectorAll('ul'), (list) =>
+            Array.from(list.querySelectorAll('li'), (item) => item.textContent),
+          );
+          expect(lists).toEqual([['New York'], ['New', 'York']]);
+        },
+      );
     });
 
     describe('shared grading notes and optional code models', () => {

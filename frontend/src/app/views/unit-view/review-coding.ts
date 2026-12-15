@@ -24,18 +24,24 @@ function normalizedText(node: Node): string {
   return node.textContent?.replace(/\s+/g, ' ').trim() ?? '';
 }
 
-// Build the comparison key on a detached fragment only. Process inner elements
-// first so that nested exponents keep their position, independently of styling.
+// Compare the structure of lists and formulas independently of text styling.
+// Replace inner elements first on a detached fragment to preserve nesting.
 function instruction(html?: string): Instruction {
   if (typeof html !== 'string' || !html.trim()) return {};
   const fragment = DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true });
   const richContent = 'img, audio, video, table, a, math, svg';
   if (!fragment.textContent?.trim() && !fragment.querySelector(richContent)) return {};
   fragment.querySelectorAll('br, p, div, li').forEach((el) => el.after(' '));
-  const elements = Array.from(fragment.querySelectorAll(`${richContent}, sup, sub, del, s`));
+  const elements = Array.from(
+    fragment.querySelectorAll(`${richContent}, sup, sub, del, s, ol, ul, li`),
+  );
   const markup = elements.reverse().map((el) => {
-    const key = el.matches(richContent) ? el.outerHTML : [el.localName, normalizedText(el)];
     el.replaceWith('\uFFFC'); // Unicode object replacement character
+    if (el.matches(richContent)) return el.outerHTML;
+    const key = [el.localName, normalizedText(el)];
+    if (el.localName === 'ol')
+      key.push(el.getAttribute('start') ?? '1', el.getAttribute('type') ?? '1');
+    if (el.localName === 'li') key.push(el.getAttribute('value') ?? '');
     return key;
   });
   return {
@@ -44,8 +50,12 @@ function instruction(html?: string): Instruction {
   };
 }
 
+function isResidual(type: CodeType | undefined): boolean {
+  return type === 'RESIDUAL' || type === 'RESIDUAL_AUTO';
+}
+
 function ruleDescriptions(code: CodeData, descriptions: string[]): string[] {
-  if (code.type === 'RESIDUAL' || code.type === 'RESIDUAL_AUTO') return ['Alle anderen Antworten.'];
+  if (isResidual(code.type)) return ['Alle anderen Antworten.'];
   // The text renderer in @iqb/responses 5.2 reads only the first MATCH parameter.
   // The scorer accepts alternatives both as separate parameters and on separate lines.
   return (code.ruleSets ?? []).map((set, index) => {
@@ -133,7 +143,8 @@ function groupInstructions(coding: ReviewCodingAsText, codes: ReviewCodingAsText
   const grouped = codes.map((code) => {
     const group = code.instructionKey && groups.get(code.instructionKey);
     if (!group) return code;
-    if (!group.shared) return { ...code, ruleSetDescriptions: [] };
+    // An explicit exclusion may take precedence over a later, broader rule.
+    if (!group.shared && code.type !== 'NO_CREDIT') return { ...code, ruleSetDescriptions: [] };
     if (group.firstId === code.id) return code;
     return {
       ...code,
@@ -166,11 +177,8 @@ export function compactReviewCoding(
   const hasInstructions =
     !!coding.manualInstructionText || candidates.some((code) => code.manualInstructionText);
   const codes = candidates.flatMap((code) => {
-    // A general note or another code's instruction cannot explain this code's
-    // accepted answers. Keep the fallback for schemes without explicit code types.
-    const incorrect =
-      code.type === 'NO_CREDIT' || code.type === 'RESIDUAL' || code.type === 'RESIDUAL_AUTO';
-    const showRules = showScores || (!hasSolution && (!hasInstructions || !incorrect));
+    // With instructions, only the generic "all other answers" fallback is redundant.
+    const showRules = showScores || (!hasSolution && (!hasInstructions || !isResidual(code.type)));
     const rules = showRules ? code.ruleSetDescriptions : [];
     const manual = code.codeModel
       ? code.codeModel !== 'RULES_ONLY'
