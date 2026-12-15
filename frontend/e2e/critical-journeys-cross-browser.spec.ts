@@ -411,10 +411,53 @@ async function submitPackageSwitch(page: Page) {
   const dialog = await openSwitchDialog(page);
   await dialog.getByLabel('Benutzername').fill('switch-reviewer');
   await dialog.getByLabel('Kennwort').fill('Reviewer-E2E-123!');
-  const submit = dialog.getByRole('button', { name: 'Anmelden und wechseln' });
+  const submit = dialog.getByRole('button', { name: 'Zugang öffnen' });
   await submit.click();
   return { dialog, submit };
 }
+
+test('package switch leaves no editable old package in other tabs', async ({ page, context }) => {
+  await page.goto('/');
+  await loginToFirstPackage(page);
+  const task = await context.newPage();
+  await task.goto(`/view/${credentialAp}/unit/u1`);
+  await task.getByRole('button', { name: /Kommentare \(/ }).click();
+  const editor = task.getByPlaceholder(/Kommentar zur Aufgabe/);
+  await expect(editor).toBeEditable();
+  const other = await context.newPage();
+  await submitPackageSwitch(other);
+  await expect(other).toHaveURL('/view/' + switchAp);
+  for (const old of [task, page]) {
+    await expect(old).toHaveURL('/#pakete');
+    await expect(old.locator('.active-package')).toContainText('Browser Wechselpaket');
+  }
+  await expect(editor).toHaveCount(0);
+});
+
+test('package switch waits for edits in the open column manager until cancelled', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/');
+  await loginToFirstPackage(page, 'e2e-explorer-editor');
+  await page.getByRole('link', { name: /Item-Explorer/ }).click();
+  await page.getByRole('button', { name: 'Spalten verwalten' }).click();
+  const settings = page.locator('.column-manager-dialog');
+  const width = settings.getByLabel('Breite für Aufgabe', { exact: true });
+  const original = await width.inputValue();
+  const changed = original === '330' ? '340' : '330';
+  await width.fill(changed);
+  const other = await context.newPage();
+  const { dialog, submit } = await submitPackageSwitch(other);
+  await expect(dialog.getByRole('alert')).toContainText('Item-Explorer');
+  await page.bringToFront();
+  await expect(width).toHaveValue(changed);
+  await settings.getByRole('button', { name: 'Abbrechen' }).click();
+  await other.bringToFront();
+  await submit.click();
+  await expect(other).toHaveURL('/view/' + switchAp);
+  await expect(page).toHaveURL('/#pakete');
+});
 
 test('package switch waits for a failed personal note save in another tab', async ({
   page,
@@ -626,7 +669,7 @@ test('package switch preserves the original login until the target accepts its o
 }) => {
   const token = () => page.evaluate(() => localStorage.getItem('ch_token'));
   await page.goto('/');
-  await expect(page.getByRole('link', { name: 'Mit Content-Hub-Konto anmelden' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Anmelden', exact: true })).toBeVisible();
   const first = await loginToFirstPackage(page);
   const old = await token();
   await page.getByRole('link', { name: 'Paket wechseln' }).click();
@@ -634,7 +677,7 @@ test('package switch preserves the original login until the target accepts its o
   const dialog = await openSwitchDialog(page);
   await dialog.getByLabel('Benutzername').fill('e2e-reviewer');
   await dialog.getByLabel('Kennwort').fill('Reviewer-E2E-123!');
-  await dialog.getByRole('button', { name: 'Anmelden und wechseln' }).click();
+  await dialog.getByRole('button', { name: 'Zugang öffnen' }).click();
   await expect(dialog.getByRole('alert')).toBeVisible();
   expect(await token()).toBe(old);
   await page.keyboard.press('Escape');
@@ -644,7 +687,7 @@ test('package switch preserves the original login until the target accepts its o
   await expect(dialog.getByLabel('Kennwort')).toHaveValue('');
   await dialog.getByLabel('Benutzername').fill('switch-reviewer');
   await dialog.getByLabel('Kennwort').fill('Reviewer-E2E-123!');
-  await dialog.getByRole('button', { name: 'Anmelden und wechseln' }).click();
+  await dialog.getByRole('button', { name: 'Zugang öffnen' }).click();
   await expect(page).toHaveURL('/view/' + switchAp);
   await page.reload();
   await expect(page.locator('app-package-switch-link')).toContainText('Browser Wechselpaket');

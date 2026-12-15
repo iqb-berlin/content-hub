@@ -2452,6 +2452,60 @@ describe('ItemExplorerFacade', () => {
     expect(component.canMoveTableColumn(tableColumns[2], 1)).toBe(false);
   });
 
+  it('protects unsaved column edits before a draft patch exists', () => {
+    const component = createFacade();
+    const confirm = vi
+      .spyOn(window, 'confirm')
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+    try {
+      component.openColumnManager();
+      const column = component.allTableColumns.find((entry) => entry.id === 'unitLabel')!;
+      const original = component.getColumnWidth(column);
+      expect(component.hasPendingExplorerChanges).toBe(false);
+      component.setColumnWidth(column, original + 10);
+      expect(component.hasPendingExplorerChanges).toBe(true);
+      const unload = new Event('beforeunload', { cancelable: true }) as BeforeUnloadEvent;
+      component.handleBeforeUnload(unload);
+      expect(unload.defaultPrevented).toBe(true);
+      expect(component.canDeactivate()).toBe(false);
+      expect(component.getColumnWidth(column)).toBe(original + 10);
+      expect(component.canDeactivate()).toBe(true);
+      component.setColumnWidth(column, original);
+      expect(component.hasPendingExplorerChanges).toBe(false);
+      component.toggleReferenceNumberVisibility();
+      expect(component.hasPendingExplorerChanges).toBe(true);
+      component.closeColumnManager();
+      expect(component.hasPendingExplorerChanges).toBe(false);
+      expect(confirm).toHaveBeenCalledTimes(2);
+    } finally {
+      confirm.mockRestore();
+      destroyFacade(component);
+    }
+  });
+
+  it('protects changes to column order and reviewer restrictions but ignores the search field', () => {
+    const component = createFacade();
+    (component as any).explorerEditingAllowed = true;
+    component.enableTags = true;
+    try {
+      component.openColumnManager();
+      component.setColumnFilterText('Aufgabe');
+      expect(component.hasPendingExplorerChanges).toBe(false);
+      const column = component.tableColumns.find((entry) => entry.id === 'unitLabel')!;
+      component.moveColumnDown(column);
+      expect(component.hasPendingExplorerChanges).toBe(true);
+      component.moveColumnUp(column);
+      expect(component.hasPendingExplorerChanges).toBe(false);
+      component.setRestrictReviewerColumns(true);
+      expect(component.hasPendingExplorerChanges).toBe(true);
+      component.closeColumnManager();
+      expect(component.hasPendingExplorerChanges).toBe(false);
+    } finally {
+      destroyFacade(component);
+    }
+  });
+
   it('restores column settings when the column manager is cancelled', () => {
     const component = createFacade();
     component.table.metadataSettings = {

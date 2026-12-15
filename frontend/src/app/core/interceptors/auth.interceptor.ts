@@ -56,16 +56,16 @@ function handleAuthError(
   const status = error.status;
   const nextUrl = `${window.location.pathname}${window.location.search}`;
 
+  if (status !== 401 && status !== 403) return throwError(() => error);
+
+  const requestToken = getBearerToken(req.headers.get('Authorization'));
+  const currentToken = auth.getToken();
+  // Late responses from a previous session must not clear or redirect the new one.
+  if (auth.packageViewReplaced || (currentToken && requestToken !== currentToken)) {
+    return throwError(() => error);
+  }
+
   if (status === 401 && !isInlineAuthError(req.url)) {
-    const requestToken = getBearerToken(req.headers.get('Authorization'));
-    const currentToken = auth.getToken();
-
-    // A request started before login, or with a session that has since been
-    // replaced, must not clear the newer session when its late 401 arrives.
-    if (currentToken && requestToken !== currentToken) {
-      return throwError(() => error);
-    }
-
     // A background poll must not log out other tabs or navigate away from drafts.
     if (auth.hasCredentialSession && (requestToken || auth.hasPendingPackageChanges)) {
       auth.expireCredentialSession();
@@ -103,7 +103,7 @@ function handleAuthError(
     return handleUnauthorized(auth, access, nextUrl, hadToken, error);
   }
 
-  if (status === 403 && !req.url.startsWith('/api/auth/') && !!auth.getToken()) {
+  if (status === 403 && !req.url.startsWith('/api/auth/') && currentToken) {
     const message = String(error.error?.message || '').toLowerCase();
     const reason = message.includes('not enabled') ? 'feature_disabled' : 'insufficient_rights';
 

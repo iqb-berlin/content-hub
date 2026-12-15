@@ -145,6 +145,23 @@ export class AuthService {
     return this.hasCredentialSession && !this.isLoggedIn;
   }
 
+  private packageViewOwner: string | null = null;
+
+  trackPackageView(apId: string | null): void {
+    // Public packages can be open alongside a credential-protected package.
+    this.packageViewOwner =
+      apId && apId === this.credentialApId ? this.credentialOwner(this.session.credential) : null;
+  }
+
+  get packageViewReplaced(): boolean {
+    // Expiry and renewal by the same reviewer must keep the original editor.
+    return (
+      !!this.packageViewOwner &&
+      !!this.credentialApId &&
+      this.credentialOwner(this.session.credential) !== this.packageViewOwner
+    );
+  }
+
   private credentialOwner(payload: Record<string, unknown> | null): string | null {
     if (payload?.['type'] !== 'credential') return null;
     const apId = payload['apId'] ?? payload['acpId'];

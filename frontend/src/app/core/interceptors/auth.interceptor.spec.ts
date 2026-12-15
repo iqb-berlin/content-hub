@@ -172,6 +172,22 @@ describe('authInterceptor', () => {
     expect(token).toBe('new-login-token');
   });
 
+  it('ignores a late 403 from the previous package after a switch', async () => {
+    token = 'first-package';
+    const response$ = new Subject<HttpResponse<unknown>>();
+    const req = new HttpRequest('GET', '/api/view/ap/ap-1/units/u1');
+    const result = firstValueFrom(
+      runInInjectionContext(injector, () => authInterceptor(req, () => response$)),
+    );
+
+    token = 'new-package';
+    response$.error(new HttpErrorResponse({ status: 403 }));
+
+    await expect(result).rejects.toBeInstanceOf(HttpErrorResponse);
+    expect(accessMock.redirectToAccess).not.toHaveBeenCalled();
+    expect(token).toBe('new-package');
+  });
+
   it('does not attach the app bearer token to bypassed requests', async () => {
     const req = new HttpRequest('POST', 'https://id.example.com/token', null, {
       context: new HttpContext().set(BYPASS_APP_AUTH, true),

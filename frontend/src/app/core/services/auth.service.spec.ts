@@ -79,6 +79,28 @@ describe('AuthService', () => {
     expect(service).toBeTruthy();
   });
 
+  it('only invalidates the package view when its package or reviewer changes', () => {
+    localStorage.setItem('ch_token', createJwt('reviewer', 'credential', 'ap1'));
+    service.trackPackageView('ap1');
+    service.expireCredentialSession();
+    expect(service.packageViewReplaced).toBe(false);
+    localStorage.setItem('ch_token', createJwt('reviewer', 'credential', 'ap1', 7200));
+    expect(service.packageViewReplaced).toBe(false);
+    localStorage.setItem('ch_token', createJwt('other', 'credential', 'ap1'));
+    expect(service.packageViewReplaced).toBe(true);
+    localStorage.setItem('ch_token', createJwt('reviewer', 'credential', 'ap2'));
+    expect(service.packageViewReplaced).toBe(true);
+    service.trackPackageView(null);
+    expect(service.packageViewReplaced).toBe(false);
+  });
+
+  it('leaves an unrelated public package open when the credential login changes', () => {
+    localStorage.setItem('ch_token', createJwt('reviewer', 'credential', 'ap1'));
+    service.trackPackageView('public');
+    localStorage.setItem('ch_token', createJwt('other', 'credential', 'ap2'));
+    expect(service.packageViewReplaced).toBe(false);
+  });
+
   describe('initFromStorage', () => {
     it('should not load profile during construction, even when token exists', () => {
       localStorage.setItem('ch_token', 'persisted-token');

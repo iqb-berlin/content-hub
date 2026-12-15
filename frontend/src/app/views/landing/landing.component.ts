@@ -39,9 +39,6 @@ import { renderMarkdownContent } from '../../core/utils/markdown.util';
       <section class="ap-section">
         <h2 #packages id="pakete" tabindex="-1">Verfügbare Pakete</h2>
         @let activeId = credentialApId;
-        @if (!isLoggedIn) {
-          <p>Mit Zugangsdaten für ein Paket melden Sie sich direkt beim jeweiligen Paket an.</p>
-        }
         <div class="ap-grid">
           @for (ap of aps; track ap.id) {
             <div class="card ap-card" [class.active-package]="ap.id === activeId">
@@ -176,7 +173,7 @@ import { renderMarkdownContent } from '../../core/utils/markdown.util';
                 @if (loginLoading) {
                   <span class="spinner-inline"></span> Anmelden...
                 } @else {
-                  {{ credentialApId ? 'Anmelden und wechseln' : 'Zugang öffnen' }}
+                  Zugang öffnen
                 }
               </button>
               <button
@@ -399,7 +396,6 @@ import { renderMarkdownContent } from '../../core/utils/markdown.util';
         border-color: var(--color-primary);
         outline: 1px solid var(--color-primary);
       }
-      .ap-section > p,
       dialog p {
         margin-bottom: 16px;
       }

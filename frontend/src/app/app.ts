@@ -58,12 +58,12 @@ import { BuildVersion } from './core/models/api.models';
             Im neuen Tab erneut beim Paket anmelden
           </a>
         } @else {
-          <a routerLink="/login">Mit Content-Hub-Konto anmelden</a>
+          <a routerLink="/login">Anmelden</a>
         }
       </nav>
     </header>
-    <main class="app-main">
-      <router-outlet />
+    <main class="app-main" [attr.inert]="leavingPackage ? '' : null">
+      <router-outlet (activate)="trackPackageView()" />
     </main>
     <footer class="app-footer">
       @if (buildVersion) {
@@ -207,7 +207,8 @@ import { BuildVersion } from './core/models/api.models';
   ],
 })
 export class AppComponent implements OnInit, AfterViewChecked, OnDestroy {
-  @ViewChild(RouterOutlet) private outlet?: RouterOutlet;
+  @ViewChild(RouterOutlet, { static: true }) private outlet?: RouterOutlet;
+  leavingPackage = false;
   private releaseDraftLock?: () => void;
   buildVersion: BuildVersion | null = null;
   versionMismatch = false;
@@ -225,12 +226,16 @@ export class AppComponent implements OnInit, AfterViewChecked, OnDestroy {
     applyTheme(detail.theme);
     applyLanguage(detail.language);
   };
+  private readonly tokenStorageListener = (event: StorageEvent) => {
+    if (event.key === 'ch_token') this.leaveReplacedPackage();
+  };
   private readonly appResumeListener = () => {
+    this.leaveReplacedPackage();
     void this.auth.restoreOidcSessionOnResume();
   };
   private readonly visibilityChangeListener = () => {
     if (document.visibilityState === 'visible') {
-      void this.auth.restoreOidcSessionOnResume();
+      this.appResumeListener();
     }
   };
 
@@ -247,6 +252,7 @@ export class AppComponent implements OnInit, AfterViewChecked, OnDestroy {
   ngOnInit() {
     window.addEventListener('ch-settings-updated', this.settingsUpdatedListener as EventListener);
     window.addEventListener('focus', this.appResumeListener);
+    window.addEventListener('storage', this.tokenStorageListener);
     document.addEventListener('visibilitychange', this.visibilityChangeListener);
     this.auth.initFromStorage();
 
@@ -272,6 +278,19 @@ export class AppComponent implements OnInit, AfterViewChecked, OnDestroy {
       error: () => {
         this.buildVersion = null;
       },
+    });
+  }
+
+  trackPackageView(): void {
+    this.auth.trackPackageView(this.outlet?.activatedRoute.snapshot.paramMap.get('apId') ?? null);
+  }
+
+  private leaveReplacedPackage(): void {
+    if (this.leavingPackage || !this.auth.packageViewReplaced) return;
+
+    this.leavingPackage = true;
+    void this.router.navigate(['/'], { fragment: 'pakete', replaceUrl: true }).finally(() => {
+      this.leavingPackage = false;
     });
   }
 
@@ -303,6 +322,7 @@ export class AppComponent implements OnInit, AfterViewChecked, OnDestroy {
       this.settingsUpdatedListener as EventListener,
     );
     window.removeEventListener('focus', this.appResumeListener);
+    window.removeEventListener('storage', this.tokenStorageListener);
     document.removeEventListener('visibilitychange', this.visibilityChangeListener);
   }
 

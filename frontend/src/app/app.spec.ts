@@ -44,6 +44,36 @@ describe('AppComponent', () => {
     component.ngOnDestroy();
   });
 
+  it('leaves a replaced package once when a suspended tab resumes without a storage event', async () => {
+    const auth = {
+      initFromStorage: vi.fn(),
+      restoreOidcSessionOnResume: vi.fn(),
+      packageViewReplaced: false,
+    };
+    const router = { navigate: vi.fn().mockResolvedValue(true) };
+    const api = {
+      getPublicSettings: () => of({}),
+      getBackendVersion: () => of({}),
+      getFrontendVersion: () => of({}),
+    };
+    const component = new AppComponent(auth as any, router as any, api as any);
+    component.ngOnInit();
+    try {
+      window.dispatchEvent(new Event('focus'));
+      expect(router.navigate).not.toHaveBeenCalled();
+      auth.packageViewReplaced = true;
+      window.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(new StorageEvent('storage', { key: 'ch_token' }));
+      expect(component.leavingPackage).toBe(true);
+      expect(router.navigate).toHaveBeenCalledOnce();
+      expect(router.navigate).toHaveBeenCalledWith(['/'], { fragment: 'pakete', replaceUrl: true });
+      await router.navigate.mock.results[0].value;
+      expect(component.leavingPackage).toBe(false);
+    } finally {
+      component.ngOnDestroy();
+    }
+  });
+
   it('logs out credential sessions before navigating home', async () => {
     const calls: string[] = [];
     const auth = {
