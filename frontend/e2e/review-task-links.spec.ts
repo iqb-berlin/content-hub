@@ -186,10 +186,15 @@ test('scales the review player without changing its viewport or answers', async 
   await alternateAnswer.check();
 
   const resizeHandle = page.getByRole('button', { name: 'Breite des Reviewbereichs ändern' });
+  const container = page.locator('.player-container');
   for (let step = 0; step < 3; step += 1) await resizeHandle.press('ArrowLeft');
   await expect(notice).toBeHidden();
   await expect(iframe).toBeVisible();
+  // The grid resizes before ResizeObserver applies the new scale to the player.
+  const availableWidth = await container.evaluate((card) => card.clientWidth);
+  await expect.poll(async () => Math.round((await measure()).width)).toBe(availableWidth);
   const limit = await measure();
+  expect(limit.width).toBeLessThan(scaled.width);
   expect(limit.width / limit.innerWidth).toBeGreaterThanOrEqual(0.6);
   await resizeHandle.press('ArrowRight');
   await expect.poll(async () => (await measure()).width).toBeGreaterThan(limit.width);
@@ -212,7 +217,6 @@ test('scales the review player without changing its viewport or answers', async 
   ).toBe(true);
 
   await page.setViewportSize({ width: 800, height: 900 });
-  const container = page.locator('.player-container');
   await expect
     .poll(
       async () =>
