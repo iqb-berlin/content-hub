@@ -1950,6 +1950,102 @@ describe('UnitViewComponent', () => {
         expect(panel.textContent).toContain('Berlin');
       });
 
+      it.each(['rules', 'sets', 'empty set'] as const)(
+        'warns about a required empty condition across %s',
+        async (level) => {
+          const answers = match('Mo\nMontag');
+          const placeholder = match('');
+          const variable: VariableCodingData = {
+            ...base,
+            codes: [
+              {
+                id: 1,
+                type: 'FULL_CREDIT',
+                score: 1,
+                ruleSetOperatorAnd: true,
+                ruleSets:
+                  level === 'rules'
+                    ? [{ ruleOperatorAnd: true, rules: [...placeholder.rules, ...answers.rules] }]
+                    : [level === 'sets' ? placeholder : { rules: [] }, answers],
+              },
+              residual,
+            ],
+          };
+          expect(['Mo', 'Montag'].map((value) => score(variable, value).score)).toEqual([0, 0]);
+          const { panel } = await renderCoding(variable);
+          expect(panel.textContent).toContain('Pflichtbedingung ist leer');
+          expect(panel.textContent).toContain('Montag');
+        },
+      );
+
+      it('distinguishes a single ANY alternative from multiple entries requiring every rule', async () => {
+        const variable: VariableCodingData = {
+          ...base,
+          codes: [
+            {
+              id: 1,
+              type: 'FULL_CREDIT',
+              score: 1,
+              ruleSets: [
+                {
+                  valueArrayPos: 'ANY',
+                  ruleOperatorAnd: false,
+                  rules: [...match('').rules, ...match('Mo').rules],
+                },
+              ],
+            },
+            residual,
+          ],
+        };
+        expect(score(variable, ['Mo']).score).toBe(1);
+        expect(score(variable, ['Mo', 'Mo']).score).toBe(0);
+        const { panel } = await renderCoding(variable);
+        expect(panel.textContent).toContain("Bei einem Eintrag gilt 'Mo'.");
+        expect(panel.textContent).toContain(
+          'Bei mehreren Einträgen ist eine Pflichtbedingung leer',
+        );
+      });
+
+      it('ignores a blank optional MATCH while retaining a valid alternative', async () => {
+        const { panel } = await renderCoding({
+          ...base,
+          codes: [
+            { id: 1, type: 'FULL_CREDIT', score: 1, ruleSets: [match(''), match('Mo\nMontag')] },
+            residual,
+          ],
+        });
+        expect(panel.textContent).toContain('Montag');
+        expect(panel.textContent).not.toContain('Pflichtbedingung');
+      });
+
+      it.each(['5\n', '\r\n5', '5\nkein Wert'])(
+        'keeps a diagnostic instead of prefilling invalid numeric alternatives %j',
+        async (parameter) => {
+          const variable: VariableCodingData = {
+            ...base,
+            codes: [
+              {
+                id: 1,
+                type: 'FULL_CREDIT',
+                score: 1,
+                ruleSets: [{ rules: [{ method: 'NUMERIC_MATCH', parameters: [parameter] }] }],
+              },
+              residual,
+            ],
+          };
+          expect(score(variable, '5').score).toBe(1);
+          const { panel, fixture } = await renderCoding(variable);
+          expect(fixture.componentInstance.reviewSolution.prefill.status).toBe('unavailable');
+          expect(panel.textContent).not.toContain('Siehe Musterlösung');
+          expect(panel.textContent).toContain('Ungültige Zahlenalternative');
+          expect(panel.textContent).toContain("'5'");
+          if (!parameter.includes('kein Wert')) {
+            expect(score(variable, '0').score).toBe(1);
+            expect(panel.textContent).toContain('als 0');
+          }
+        },
+      );
+
       it('does not present a trailing blank MATCH line as another accepted answer', async () => {
         const variable: VariableCodingData = {
           ...base,

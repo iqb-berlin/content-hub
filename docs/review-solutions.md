@@ -47,13 +47,22 @@ Inhalt oder mit zwischengespeicherter KaTeX-Darstellung erscheint der
 hinterlegte LaTeX-Ausdruck einmal als Text.
 
 **Siehe Musterlösung** erscheint erst, wenn der Player bereit ist und die Lösung
-für die jeweilige Variable in der aktuellen Ansicht darstellen kann. Die Suche
+für die jeweilige Variable in der aktuellen Ansicht darstellen kann.
+Bei bedingt oder verzögert eingeblendeten Antwortfeldern bleiben die Regeln
+auch dann lesbar, wenn der Player eine Lösung vorgeben kann. Das gilt auch
+für Summen, sobald eines ihrer Antwortfelder betroffen ist. Die Aufgabe
+behält ihre Sichtbarkeitsbedingungen. Die Suche
 findet diesen Verweis und den sichtbaren Text der Anweisungen auch über
 Formatierungen und geschützte Leerzeichen hinweg. Ausgeblendete Antworten
 liefern keine Treffer.
 Fehlen für eine richtige Antwort eine eigene Anweisung und eine darstellbare
 Lösung, erscheinen die verfügbaren Regeln mit allen Antwortalternativen.
 Leere Zeilen zwischen Textalternativen gelten nicht als zusätzliche Antwort.
+Eine leere Pflichtbedingung in einer UND-Verknüpfung wird gekennzeichnet.
+Die anderen Bedingungen allein reichen dann für die automatische Bewertung
+nicht aus. Bei ungültigen Zahlenalternativen zeigt die Ansicht einen Hinweis
+und verzichtet für diese Variable auf die Vorgabe im Player. Eine leere
+Zahlenalternative kann bei der Auswertung auch die Zahl 0 zulassen.
 Bei regulären Ausdrücken weist die Ansicht darauf hin, wenn eine leere
 Alternative jeden nicht leeren Text zulässt.
 Unsichtbare Zeichen allein gelten als leere Anweisung. Bei rein automatischer

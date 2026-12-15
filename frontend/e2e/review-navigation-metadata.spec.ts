@@ -2,7 +2,10 @@ import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createOidcAppToken, installOidcSession } from './oidc-test-session';
-import { conditionalVisibilityDefinition } from './fixtures/conditional-visibility';
+import {
+  conditionalVisibilityDefinition,
+  responseVisibilityDefinition,
+} from './fixtures/conditional-visibility';
 
 const apId = '10000000-0000-4000-8000-000000000201';
 const managerId = '10000000-0000-4000-8000-000000000002';
@@ -47,7 +50,12 @@ const playerHtml = `<!doctype html><html><body><main id="view">Warte auf Start</
 
 async function installContent(
   page: Page,
-  options: { enableCommenting?: boolean; codingScheme?: object; commentTargets?: string[] } = {},
+  options: {
+    reviewCodingMode?: 'COMPACT';
+    enableCommenting?: boolean;
+    codingScheme?: object;
+    commentTargets?: string[];
+  } = {},
 ) {
   await installOidcSession(page, managerId, 'e2e-manager');
   await page.route(`**/api/view/ap/${apId}`, async (route) => {
@@ -55,6 +63,7 @@ async function installContent(
     const data = await response.json();
     data.featureConfig = {
       ...data.featureConfig,
+      reviewCodingMode: options.reviewCodingMode ?? data.featureConfig.reviewCodingMode,
       showMetadata: true,
       enableCommenting: options.enableCommenting === true,
       ...(options.enableCommenting
@@ -728,6 +737,53 @@ test('shows readable coding and a reversible partial solution in the booklet rev
     fullPage: true,
   });
   expect(errors).toEqual([]);
+});
+
+test('compact review keeps rules for a conditionally hidden ASPECT answer', async ({ page }) => {
+  const variable = (id: string, alias: string, value: string) => ({
+    id,
+    alias,
+    sourceType: 'BASE',
+    codeModel: 'RULES_ONLY',
+    codes: [
+      {
+        id: 1,
+        type: 'FULL_CREDIT',
+        score: 1,
+        ruleSets: [{ rules: [{ method: 'MATCH', parameters: [value] }] }],
+      },
+      { id: 0, type: 'RESIDUAL_AUTO', score: 0 },
+    ],
+  });
+  const definition = responseVisibilityDefinition();
+  const [first, second] = definition.pages[0].sections;
+  second.elements = [{ ...first.elements[0], id: 'detail', alias: 'Detail' }];
+  await installContent(page, {
+    reviewCodingMode: 'COMPACT',
+    codingScheme: {
+      variableCodings: [variable('gate', 'Gate', 'zu'), variable('detail', 'Detail', 'Berlin')],
+    },
+  });
+  await page.route('**/review-test/player*', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: readFileSync(join(__dirname, '../tmp/aspect-3.0.1.html'), 'utf8'),
+    }),
+  );
+  await page.route('**/review-test/review-u1*', (route) => route.fulfill({ json: definition }));
+  await page.goto(reviewUrl);
+  const fields = page.frameLocator('app-unit-view iframe').locator('input:visible');
+  await expect(fields).toHaveCount(1);
+  await page.getByRole('button', { name: 'Musterlösung anzeigen', exact: true }).click();
+  await expect(fields.first()).toHaveValue('zu');
+  await expect(fields).toHaveCount(1);
+  await expect(page.locator('[data-coding-id="Gate"]')).toContainText('Siehe Musterlösung');
+  const detail = page.locator('[data-coding-id="Detail"]');
+  await expect(detail).toContainText('Berlin');
+  await expect(detail).not.toContainText('Siehe Musterlösung');
+  // The host must preserve both the visibility condition and the validated prefill.
+  await fields.first().fill('open');
+  await expect(fields.nth(1)).toHaveValue('Berlin');
 });
 
 for (const mode of ['move', 'copy', 'conflict'] as const) {

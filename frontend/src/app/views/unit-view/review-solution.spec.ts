@@ -40,6 +40,31 @@ describe('deriveReviewSolution', () => {
     expect(result.unavailableVariables).toEqual([]);
   });
 
+  it.each([
+    { visibilityRules: [{ id: 'gate', operator: '=', value: 'open' }] },
+    { visibilityDelay: 500 },
+    { activeAfterID: 'intro' },
+  ])('keeps the validated prefill but not the sole solution reference under %j', (condition) => {
+    const variables = [textVariable('A', 'eins'), textVariable('B', 'zwei')];
+    const field = (alias: string) => ({ id: 'internal-' + alias, alias, type: 'text-field' });
+    const definition = JSON.stringify({
+      pages: [
+        {
+          sections: [
+            { elements: [field('A')], visibilityRules: [] },
+            { ...condition, elements: [{ type: 'cloze', children: [field('B')] }] },
+          ],
+        },
+      ],
+    });
+    const voud = new VoudService();
+    const solution = deriveReviewSolution(variables, variables, (variable) =>
+      voud.resolvePlayerResponseTarget(definition, String(variable.alias)),
+    );
+    expect(solution.prefill.responses.map((response) => response.id)).toEqual(['A', 'B']);
+    expect(solution.availableVariableIds).toEqual(new Set(['A']));
+  });
+
   it('explicitly marks partial solutions for open, manually coded formats', () => {
     const variables = [
       textVariable('A1', 'eins'),
@@ -468,5 +493,13 @@ describe('deriveReviewSolution', () => {
       ['A', ['X']],
       ['B', ['Y']],
     ]);
+    expect(result.availableVariableIds).toEqual(new Set(['A', 'B', 'RESULT']));
+    const resolveDrop = dragResolver(dragLists());
+    const gated = deriveReviewSolution(variables, variables, (source) => ({
+      ...resolveDrop(source),
+      conditional: source.alias === 'B',
+    }));
+    expect(gated.prefill.responses).toEqual(result.prefill.responses);
+    expect(gated.availableVariableIds).toEqual(new Set(['A']));
   });
 });

@@ -7,6 +7,7 @@ import type {
   VariableCodingData,
 } from '@iqbspecs/coding-scheme';
 import DOMPurify from 'dompurify';
+import { invalidNumericMatch, invalidNumericValue, ruleValues } from './review-rule-values';
 
 interface Instruction {
   hasManualInstruction: boolean;
@@ -23,6 +24,7 @@ export type ReviewCodingAsText = Omit<CodingAsText, 'codes'> &
         type?: CodeType;
         codeModel?: VariableCodingData['codeModel'];
         compactRules: string[];
+        hasRuleWarning?: boolean;
         instructionReference?: string;
       })[];
     showSolution?: boolean;
@@ -139,12 +141,14 @@ function describeConditions(set: RuleSet, conditions: string[], sorted: boolean)
 // The scorer accepts alternatives both as separate parameters and on separate lines.
 function alternatives(rule: CodingRule): string[] | undefined {
   if (!['MATCH', 'MATCH_REGEX', 'NUMERIC_MATCH'].includes(rule.method)) return undefined;
-  return rule.parameters?.flatMap((value) => String(value).split(/\r?\n/)) ?? [];
+  return ruleValues(rule.parameters);
 }
 
 function describeRule(code: CodeData, rule: CodingRule, values: string[] | undefined): string {
   const format = (variant: CodingRule) =>
     ToTextFactory.codeAsText({ ...code, ruleSets: [{ rules: [variant] }] }).ruleSetDescriptions[0];
+  if (!values?.length && rule.method === 'NUMERIC_MATCH')
+    return 'Ungültige Zahlenalternative (Angabe fehlt)';
   if (!values?.length && rule.method !== 'MATCH') return format(rule);
 
   // An empty MATCH is a Studio placeholder. An empty regular expression,
@@ -152,7 +156,13 @@ function describeRule(code: CodeData, rule: CodingRule, values: string[] | undef
   const parts: string[] = [];
   for (const value of values ?? []) {
     if (rule.method === 'MATCH' && value === '') continue;
-    if (rule.method === 'MATCH_REGEX' && value === '') {
+    if (rule.method === 'NUMERIC_MATCH' && invalidNumericValue(value)) {
+      parts.push(
+        value === ''
+          ? 'Ungültige Zahlenalternative (leere Zeile wird als 0 gewertet)'
+          : `Ungültige Zahlenalternative „${value}“`,
+      );
+    } else if (rule.method === 'MATCH_REGEX' && value === '') {
       const fragment =
         typeof rule.fragment === 'number' && rule.fragment >= 0
           ? ` in Fragment ${rule.fragment + 1}`
@@ -173,11 +183,21 @@ function ruleDescriptions(code: CodeData, original: string[], sorted: boolean) {
     return { ruleSetDescriptions: rules, compactRules: rules };
   }
 
-  const descriptions = (code.ruleSets ?? []).map((set, index) => {
+  const sets = code.ruleSets ?? [];
+  let hasRuleWarning = false;
+  const emptyRequirement = () => {
+    hasRuleWarning = true;
+    return 'Eine Pflichtbedingung ist leer. Die übrigen Bedingungen allein reichen nicht aus.';
+  };
+  const descriptions = sets.map((set, index) => {
     const rules = set.rules ?? [];
-    if (!rules.length) return undefined;
+    const requiredSet = code.ruleSetOperatorAnd && sets.length > 1;
+    if (!rules.length) return requiredSet ? emptyRequirement() : undefined;
     const values = rules.map(alternatives);
-    const needsExpansion = values.some((items) => items && (items.length !== 1 || items[0] === ''));
+    const invalidNumber = rules.some(invalidNumericMatch);
+    if (invalidNumber) hasRuleWarning = true;
+    const needsExpansion =
+      invalidNumber || values.some((items) => items && (items.length !== 1 || items[0] === ''));
     if (set.valueArrayPos === undefined && !needsExpansion) return original[index];
     const conditions = rules
       .map((rule, i) => {
@@ -185,10 +205,23 @@ function ruleDescriptions(code: CodeData, original: string[], sorted: boolean) {
         return (values[i]?.length ?? 0) > 1 && rules.length > 1 && text ? '(' + text + ')' : text;
       })
       .filter(Boolean);
-    return conditions.length ? describeConditions(set, conditions, sorted) : undefined;
+    const requiredRules = set.ruleOperatorAnd || set.valueArrayPos === 'ANY_OPEN';
+    if (!conditions.length) {
+      return requiredSet || (requiredRules && rules.length > 1) ? emptyRequirement() : undefined;
+    }
+    const description = describeConditions(set, conditions, sorted);
+    if (conditions.length < rules.length) {
+      if (requiredRules) return `${emptyRequirement()} Weitere Bedingungen: ${description}`;
+      if (set.valueArrayPos === 'ANY') {
+        hasRuleWarning = true;
+        return `Bei einem Eintrag gilt ${conditions.join(' ODER ')}. Bei mehreren Einträgen ist eine Pflichtbedingung leer. Die übrigen Bedingungen allein reichen nicht aus.`;
+      }
+    }
+    return description;
   });
   // Keep the original diagnostics for placeholder sets in the full view only.
   return {
+    hasRuleWarning,
     ruleSetDescriptions: descriptions.map((text, index) => text ?? original[index]),
     compactRules: descriptions.filter((text) => text !== undefined),
   };
@@ -249,7 +282,7 @@ function groupInstructions(coding: ReviewCodingAsText, codes: ReviewCodingAsText
     // A note cannot replace an automatic rule or an explicit exclusion.
     const automatic = code.codeModel === 'RULES_ONLY' && !isResidual(code.type);
     const exclusion = code.type === 'NO_CREDIT' || (!isResidual(code.type) && code.score === 0);
-    if (!group.shared && !automatic && !exclusion) {
+    if (!group.shared && !automatic && !exclusion && !code.hasRuleWarning) {
       return { ...code, ruleSetDescriptions: [] };
     }
     if (group.firstId === code.id) return code;
@@ -293,12 +326,17 @@ export function compactReviewCoding(
     new Set(coding.codes.map(effectiveScore).filter(Number.isFinite)).size > 2;
   const candidates =
     hasSolution && !showScores
-      ? coding.codes.filter((code) => code.codeModel !== 'RULES_ONLY' || code.id === '0')
+      ? coding.codes.filter(
+          (code) => code.codeModel !== 'RULES_ONLY' || code.id === '0' || code.hasRuleWarning,
+        )
       : coding.codes;
   const hasInstructions =
     !!coding.manualInstructionText || candidates.some((code) => code.manualInstructionText);
   const codes = candidates.flatMap((code) => {
-    const showRules = showScores || (!hasSolution && (!hasInstructions || !isResidual(code.type)));
+    const showRules =
+      showScores ||
+      code.hasRuleWarning ||
+      (!hasSolution && (!hasInstructions || !isResidual(code.type)));
     const rules = showRules ? code.compactRules : [];
     const manual = code.codeModel
       ? code.codeModel !== 'RULES_ONLY'
