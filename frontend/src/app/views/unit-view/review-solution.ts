@@ -12,6 +12,7 @@ import {
 
 export interface ReviewSolution {
   prefill: PlayerSolutionPrefill;
+  availableVariableIds: ReadonlySet<string>;
   unavailableVariables: string[];
 }
 
@@ -36,6 +37,7 @@ export function deriveReviewSolution(
   const dropListsById = new Map<string, PlayerDropList>();
   const unavailable = (message: string): ReviewSolution => ({
     prefill: { status: 'unavailable', responses: [], message },
+    availableVariableIds: new Set<string>(),
     unavailableVariables,
   });
 
@@ -114,6 +116,9 @@ export function deriveReviewSolution(
         ? `Teilweise Musterlösung: ${availableVariables.length} von ${relevantVariables.length} Kodiervariablen sind eindeutig im Player darstellbar. Für die übrigen bitte die Kodieranweisungen verwenden.`
         : 'Die Musterlösung wurde aus den Lösungsregeln abgeleitet und mit dem Kodierschema geprüft.',
     },
+    availableVariableIds: new Set(
+      availableVariables.map((variable) => String(variable.alias || variable.id)),
+    ),
     unavailableVariables,
   };
 }

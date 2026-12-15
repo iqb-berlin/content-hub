@@ -48,6 +48,7 @@ describe('deriveReviewSolution', () => {
     const result = deriveReviewSolution(variables, variables, resolve);
     expect(result.prefill.status).toBe('available');
     expect(result.prefill.message).toContain('1 von 2');
+    expect(result.availableVariableIds).toEqual(new Set(['A1']));
     expect(result.unavailableVariables).toEqual(['essay']);
     expect(result.prefill.responses).toHaveLength(1);
   });
@@ -63,9 +64,9 @@ describe('deriveReviewSolution', () => {
 
   it('does not use variables outside the review selection', () => {
     const variables = [textVariable('A1', 'eins'), textVariable('audio', '2')];
-    expect(deriveReviewSolution(variables, [variables[0]], resolve).prefill.responses).toHaveLength(
-      1,
-    );
+    const result = deriveReviewSolution(variables, [variables[0]], resolve);
+    expect(result.prefill.responses).toHaveLength(1);
+    expect(result.availableVariableIds).toEqual(new Set(['A1']));
   });
 
   it('rejects incompatible answers mapped to one player target', () => {
@@ -86,6 +87,7 @@ describe('deriveReviewSolution', () => {
     }));
     expect(result.prefill.status).toBe('unavailable');
     expect(result.prefill.message).toContain('gemeinsam');
+    expect(result.availableVariableIds.size).toBe(0);
   });
 
   const dragLists = (copyOnDrop = false): PlayerDropList[] => [

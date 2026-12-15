@@ -44,6 +44,10 @@ import {
   isExplorerAvailable,
 } from "../auth/capabilities/ap-capabilities";
 import { UuidParam } from "../common/uuid-param";
+import {
+  REVIEW_CODING_MODES,
+  reviewCodingMode,
+} from "../ap/feature-config.utils";
 import { ReviewManifestService } from "./review-manifest.service";
 import { ReviewReadinessService } from "./review-readiness.service";
 import { FilesService } from "../files/files.service";
@@ -73,6 +77,9 @@ class ReviewConfigDto {
   @IsBoolean()
   hideReviewMetadata?: boolean;
   @IsOptional() @IsBoolean() hideReviewDeveloperNames?: boolean;
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsIn(REVIEW_CODING_MODES)
+  reviewCodingMode?: (typeof REVIEW_CODING_MODES)[number];
   @IsInt() @Min(1) configVersion!: number;
   @IsIn(["PRIVATE", "SHARED", "GROUP"]) visibilityMode!:
     | "PRIVATE"
@@ -310,6 +317,9 @@ export class ReviewController {
       config.featureConfig = {
         ...config.featureConfig,
         enableReview: dto.enableReview,
+        reviewCodingMode:
+          dto.reviewCodingMode ??
+          reviewCodingMode(config.featureConfig.reviewCodingMode),
         ...(dto.hideReviewMetadata !== undefined
           ? { hideReviewMetadata: dto.hideReviewMetadata }
           : {}),
@@ -374,6 +384,7 @@ export class ReviewController {
   private configView(config: ApAccessConfig) {
     return {
       enableReview: config.featureConfig.enableReview === true,
+      reviewCodingMode: reviewCodingMode(config.featureConfig.reviewCodingMode),
       hideReviewMetadata: config.featureConfig.hideReviewMetadata === true,
       hideReviewDeveloperNames:
         config.featureConfig.hideReviewDeveloperNames === true,

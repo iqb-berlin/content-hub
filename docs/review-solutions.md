@@ -1,10 +1,43 @@
 # Musterlösung und Kodierinformation im Booklet-Review
 
-Refs #228, #238 und #285.
+Refs #228, #238, #285 und #310.
+
+## Darstellung je Arbeitspaket
+
+Personen mit Berechtigung zur Review-Verwaltung wählen unter **Review** →
+**Vorbereitung** → **Kodierung in der Prüfansicht** die **Darstellung der Kodierung**.
+**Review-Konfiguration speichern** übernimmt die Auswahl für alle Testhefte des
+Arbeitspakets. Beim nächsten Öffnen gilt sie für alle Review-Teilnehmenden.
+
+| Auswahl | Wirkung |
+| --- | --- |
+| Keine Kodierung anzeigen | Der Kodierbereich entfällt. Die Musterlösung lässt sich weiterhin einblenden. |
+| Kompakte Kodierung anzeigen | Fachliche Hinweise, Anweisungen und Teilpunkte stehen im Vordergrund. |
+| Vollständige Kodierung anzeigen | Die bisherige Ansicht mit Herkunft, Vorverarbeitung und Regeln bleibt erhalten. Dies ist der Standard für Pakete ohne Auswahl. |
+
+Die Einstellung ändert nur die Darstellung im Testheft-Review. Das Kodierschema,
+die Auswertung, der Item-Explorer und die Kommentarziele bleiben unverändert.
+
+### Kompakte Ansicht
+
+Die Anzeige richtet sich nach der einzelnen Kodiervariable. Bei manueller oder
+gemischter Kodierung bleiben die Anweisungen aus Studio mit den zugehörigen
+Code-Bezeichnungen sichtbar. Stimmen allgemeiner Hinweis und Anweisung überein,
+steht der Text einmal beim Code. Eine Anweisung zu Code 0 bleibt auch bei
+automatischer Auswertung sichtbar. Bei Teilpunkten erscheinen die hinterlegten
+Punkte und die Anweisung oder Regel je Bewertungsstufe.
+
+**Siehe Musterlösung** erscheint nur für Variablen, die der Player in der aktuellen
+Ansicht tatsächlich darstellen kann. Fehlen Anweisung und darstellbare Lösung,
+erscheinen die verfügbaren Regeln mit ihren Antwortalternativen. Ein Hinweis
+allein zu Code 0 verdeckt die Regeln für richtige Antworten nicht. Es gibt
+keinen Schalter zum Wechsel in die vollständige Ansicht.
+
+## Musterlösung im Aufgabenplayer
 
 Mit **Musterlösung anzeigen** wird eine aus dem Kodierschema ableitbare Lösung
-im Aufgabenplayer eingeblendet. Der Reviewbereich öffnet dabei den separaten Bereich
-**Kodierung** mit dem Ergebnis und den zugehörigen Anweisungen. Der ausgewählte
+im Aufgabenplayer eingeblendet. Ist die Kodierung für das Arbeitspaket sichtbar,
+öffnet sich dabei der Bereich **Kodierung**. Der ausgewählte
 Reiter und begonnene Kommentare bleiben erhalten. Beim Ausblenden
 werden die zuvor vom Player gemeldeten eigenen Eingaben und die aktuelle Seite
 wiederhergestellt. Eingaben im Lösungsmodus verändern diesen vorherigen Stand
@@ -35,18 +68,20 @@ gemeinsam vorbereitet. Ein verschobenes Objekt wird aus seiner Palette entfernt;
 ausdrücklich kopierbare Objekte bleiben dort verfügbar. Auch über mehrere
 Kodiervariablen hinweg darf ein nicht kopierbares Objekt nur einmal belegt werden.
 Einzel- und Summenvariablen mit derselben Listenantwort werden zusammengeführt.
-Widersprüchliche Belegungen verweisen auf die Kodieranweisungen. Beim Ausblenden
+Widersprüchliche Belegungen verhindern die Vorgabe. Beim Ausblenden
 der Musterlösung wird der vollständige vorherige eigene Zustand wiederhergestellt.
 
 Nicht alle Antwortformate erlauben eine sichere automatische Vorgabe. Bei einer
-teilweise ableitbaren Lösung nennt die Oberfläche die Anzahl der unterstützten
-Kodiervariablen und die übrigen Variablen. Im Lösungsmodus werden ausschließlich
-die geprüften Antworten vorgegeben. Bei ausschließlich manueller Kodierung,
-mehrdeutigen Lösungen oder nicht unterstützten Formaten verweist die Oberfläche
-auf die vorhandenen Anweisungen, ohne den Player neu zu starten.
+teilweise ableitbaren Lösung erhalten Teilnehmende einen Hinweis. Die vollständige
+Ansicht nennt zusätzlich die Anzahl der unterstützten Kodiervariablen und die
+übrigen Variablen. Im Lösungsmodus werden ausschließlich die geprüften Antworten
+vorgegeben. Ist keine eindeutige Lösung verfügbar, erscheint ein Hinweis und
+der Player behält den aktuellen Stand.
 Schaltflächen-Gruppen werden über die Kodierinformation erläutert; eine skalare
 Antwortvorgabe wird dafür im Review nicht verwendet, weil sie im geprüften
 ASPECT-Player nicht zuverlässig dargestellt wird.
+
+## Bedienung bei sichtbarer Kodierung
 
 Mit **Kodierung anzeigen** lässt sich der standardmäßig geschlossene Bereich unabhängig
 von den Reitern **Kommentare** und **Metadaten** öffnen. Kodierung und Kommentare
@@ -58,11 +93,11 @@ Beim Einblenden bleibt das zuletzt verwendete Kommentarfeld auch mit Kategorie-
 und Gruppenauswahl sichtbar. Falls nötig, wird die Scrollposition nach der
 Layoutänderung angepasst; der Fokus bleibt auf der betätigten Schaltfläche.
 
-Der Bereich **Kodierung** zeigt Variablen-ID und Bezeichnung, Herkunft und
+Die vollständige Ansicht zeigt Variablen-ID und Bezeichnung, Herkunft und
 Vorverarbeitung, allgemeine Variablenanweisungen, Code-Bezeichnungen, Punkte,
 manuelle Kodieranweisungen und ausgeschriebene Regeln einschließlich ihrer
 Verknüpfung. Manuelle Texte bleiben auch bei Kodiervariablen mit Alias erhalten.
-Die Suche berücksichtigt auch diese Texte und Regeln. Die bestehende natürliche
+Die Suche berücksichtigt die angezeigten Texte und Regeln. Die bestehende natürliche
 Sortierung und das Ausblenden von Audio-/Video-Variablen bleiben bestehen.
 
 Die automatisierte Prüfung verwendet synthetische Antwortdefinitionen und

@@ -360,6 +360,7 @@ export class ApService {
             ...dto.featureConfig,
             // Review-owned settings only change through the versioned review API.
             enableReview: config.featureConfig.enableReview === true,
+            reviewCodingMode: config.featureConfig.reviewCodingMode,
             hideReviewMetadata:
               config.featureConfig.hideReviewMetadata === true,
             hideReviewDeveloperNames:
@@ -382,6 +383,7 @@ export class ApService {
             [PLAYER_FOCUS_HIGHLIGHT_FEATURE_KEY]: false,
             ...(dto.featureConfig || {}),
             enableReview: false,
+            reviewCodingMode: "FULL",
             hideReviewMetadata: false,
             hideReviewDeveloperNames: false,
             commentVisibilityMode: "PRIVATE",

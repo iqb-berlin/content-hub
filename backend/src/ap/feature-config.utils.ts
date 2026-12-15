@@ -206,6 +206,12 @@ function normalizeReducedView(value: unknown): UnknownRecord {
   };
 }
 
+export const REVIEW_CODING_MODES = ["FULL", "COMPACT", "NONE"] as const;
+
+export function reviewCodingMode(value: unknown) {
+  return value === "COMPACT" || value === "NONE" ? value : "FULL";
+}
+
 /**
  * Canonical feature-config representation:
  * - use `metadataColumns` as the single source of truth
@@ -216,6 +222,7 @@ export function normalizeFeatureConfig(featureConfig: unknown): UnknownRecord {
   const source = asRecord(featureConfig);
   const normalized: UnknownRecord = { ...source };
 
+  normalized.reviewCodingMode = reviewCodingMode(source.reviewCodingMode);
   normalized.commentVisibilityMode =
     source.commentVisibilityMode === "GROUP"
       ? "GROUP"

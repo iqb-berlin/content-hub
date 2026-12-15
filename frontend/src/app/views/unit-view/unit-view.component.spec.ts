@@ -1694,6 +1694,172 @@ describe('UnitViewComponent', () => {
     expect(component.visibleCodingSchemeAsText).toHaveLength(0);
   });
 
+  it('decides per variable, retains code 0 and only filters on visible rules in compact review', async () => {
+    const { fixture, component } = await playerFixture(twoPages, {
+      variableCodings: [
+        {
+          id: 'internal',
+          alias: 'FIRST',
+          sourceType: 'BASE',
+          codeModel: 'RULES_ONLY',
+          processing: ['IGNORE_CASE'],
+          codes: [
+            {
+              id: 1,
+              type: 'FULL_CREDIT',
+              score: 1,
+              manualInstruction: 'Veraltete Anweisung zur Musterlösung',
+              ruleSets: [{ rules: [{ method: 'MATCH', parameters: ['Berlin'] }] }],
+            },
+            { id: 0, type: 'RESIDUAL_AUTO', score: 0, manualInstruction: 'Abweichende Antworten.' },
+          ],
+        },
+        {
+          id: 'SECOND',
+          sourceType: 'BASE',
+          codeModel: 'RULES_ONLY',
+          codes: [
+            {
+              id: 1,
+              type: 'FULL_CREDIT',
+              score: 1,
+              ruleSets: [{ rules: [{ method: 'MATCH', parameters: ['Mo', 'Montag'] }] }],
+            },
+            { id: 0, type: 'RESIDUAL_AUTO', score: 0 },
+          ],
+        },
+        {
+          id: 'open',
+          sourceType: 'BASE',
+          codeModel: 'MANUAL_ONLY',
+          manualInstruction: 'Hinweis',
+          codes: [
+            { id: 1, type: 'FULL_CREDIT', score: 2, manualInstruction: '<p>Hinweis</p>' },
+            { id: 2, type: 'PARTIAL_CREDIT', score: 1, manualInstruction: 'Ein Beispiel' },
+            { id: 0, type: 'NO_CREDIT', score: 0, manualInstruction: 'Kein Beispiel' },
+          ],
+        },
+        { id: 'empty', sourceType: 'BASE', codes: [{ id: 1, type: 'FULL_CREDIT', score: 1 }] },
+      ],
+    });
+    fixture.componentRef.setInput('featureConfigOverride', { reviewCodingMode: 'COMPACT' });
+    component.reviewCodingVisible = true;
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const panel = fixture.nativeElement.querySelector('.coding-content') as HTMLElement;
+    const byId = (id: string) => panel.querySelector<HTMLElement>('[data-coding-id="' + id + '"]')!;
+    expect(panel.textContent).not.toContain('Basisvariable');
+    expect(panel.textContent).not.toContain('Groß-/Kleinschreibung');
+    expect(panel.querySelectorAll('.solution-reference')).toHaveLength(1);
+    expect(byId('FIRST').textContent).toContain('Siehe Musterlösung');
+    expect(byId('FIRST').textContent).toContain('Code 0');
+    expect(byId('FIRST').textContent).toContain('Abweichende Antworten.');
+    expect(byId('FIRST').textContent).not.toContain('Berlin');
+    expect(byId('FIRST').textContent).not.toContain('Veraltete Anweisung');
+    expect(byId('FIRST').querySelector('.coding-score')).toBeNull();
+    expect(byId('SECOND').textContent).toContain("'Mo'");
+    expect(byId('SECOND').textContent).toContain("'Montag'");
+    expect(byId('empty').textContent).toContain('Keine Kodieranweisung');
+    expect(byId('open').textContent?.match(/Hinweis/g)).toHaveLength(1);
+    expect(byId('open').textContent).toContain('teilweise richtig');
+    expect(
+      Array.from(byId('open').querySelectorAll('.coding-score'), (s) => s.textContent),
+    ).toEqual(['(2 Punkte)', '(1 Punkt)', '(0 Punkte)']);
+    component.codingFilterText = 'Berlin';
+    expect(component.visibleCodingSchemeAsText).toHaveLength(0);
+    component.codingFilterText = 'Montag';
+    expect(component.visibleCodingSchemeAsText.map((c) => c.id)).toEqual(['SECOND']);
+    component.codingFilterText = '';
+    component.pagingMode = 'view-all';
+    expect(component.visibleCodingSchemeAsText.find((c) => c.id === 'FIRST')?.showSolution).toBe(
+      false,
+    );
+    component.pagingMode = 'buttons';
+    fixture.componentRef.setInput('featureConfigOverride', { reviewCodingMode: 'FULL' });
+    fixture.detectChanges();
+    expect(panel.textContent).toContain('Basisvariable');
+    expect(panel.textContent).toContain('Berlin');
+    expect(panel.textContent).toContain('Montag');
+  });
+
+  it('does not advertise a different item’s solution on an inherited manual coding', async () => {
+    const { fixture, component, message } = await playerFixture(
+      twoPages,
+      {
+        variableCodings: [
+          { ...solutionScheme.variableCodings[0], alias: 'FIRST' },
+          {
+            id: 'second',
+            alias: 'SECOND',
+            sourceType: 'BASE',
+            codeModel: 'MANUAL_ONLY',
+            manualInstruction: 'Begründung prüfen.',
+            codes: fullCode,
+          },
+          { id: 'total', sourceType: 'SUM_SCORE', deriveSources: ['second'], codes: [] },
+        ],
+      },
+      undefined,
+      [
+        { id: 'I1', variableId: 'FIRST' },
+        { id: 'I2', variableReadOnlyId: 'total', sourceVariable: 'SECOND' },
+      ],
+    );
+    fixture.componentRef.setInput('featureConfigOverride', { reviewCodingMode: 'COMPACT' });
+    fixture.detectChanges();
+    await message({ type: 'vopReadyNotification' });
+    component.toggleReviewCoding();
+    component.navigateToPage(2);
+    fixture.changeDetectorRef.markForCheck();
+    await fixture.whenStable();
+    const active = fixture.nativeElement.querySelector('.current-coding');
+    expect(component.reviewSolution.prefill.status).toBe('available');
+    expect(active.dataset.codingId).toBe('total');
+    expect(active.textContent).toContain('Begründung prüfen.');
+    expect(active.textContent).not.toContain('Siehe Musterlösung');
+  });
+
+  it('keeps the player solution independent of the hidden coding panel', async () => {
+    const { fixture, component, message } = await playerFixture(
+      JSON.stringify({ pages: [{ elements: [{ alias: 'ANSWER', type: 'text-field' }] }] }),
+      solutionScheme,
+    );
+    fixture.componentRef.setInput('featureConfigOverride', {
+      reviewCodingMode: 'NONE',
+      showCodingScheme: true,
+    });
+    component.reviewPanelCollapsed = true;
+    fixture.detectChanges();
+    await message({ type: 'vopReadyNotification' });
+    component.toggleSolution();
+    fixture.detectChanges();
+    expect(component.solutionVisible).toBe(true);
+    expect(component.reviewPanelCollapsed).toBe(true);
+    expect(component.reviewCodingVisible).toBe(false);
+    fixture.nativeElement.querySelector('button[aria-controls="unit-additional-data"]').click();
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('.review-coding-panel')).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('Sinngemäße');
+    expect(fixture.nativeElement.textContent).toContain('Kommentare');
+    fixture.componentRef.setInput('reviewMode', false);
+    fixture.detectChanges();
+    expect(component.showCodingScheme).toBe(true);
+  });
+
+  it('explains unavailable solutions without pointing to hidden coding', async () => {
+    const { fixture, component, message } = await playerFixture();
+    fixture.componentRef.setInput('featureConfigOverride', { reviewCodingMode: 'NONE' });
+    fixture.detectChanges();
+    await message({ type: 'vopReadyNotification' });
+    component.toggleSolution();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role=alert]').textContent).toContain(
+      'keine eindeutige Musterlösung',
+    );
+    expect(fixture.nativeElement.querySelector('.review-coding-panel')).toBeNull();
+    expect(component.solutionVisible).toBe(false);
+  });
+
   it('keeps the coding tab available in the ordinary unit view', async () => {
     const { fixture, component } = await playerFixture(undefined, solutionScheme);
     fixture.componentRef.setInput('reviewMode', false);
