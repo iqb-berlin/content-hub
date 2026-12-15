@@ -594,7 +594,7 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
                     }
                   </h4>
                   @if (coding.showSolution) {
-                    <p class="solution-reference">Siehe Musterlösung</p>
+                    <p class="solution-reference">{{ solutionReference }}</p>
                   } @else if (compact && !coding.manualInstructionText && !coding.codes.length) {
                     <p class="help-text">
                       Keine Kodieranweisung oder darstellbare Lösung verfügbar.
@@ -638,6 +638,10 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
                           }
                           <div [innerHTML]="code.manualInstructionText"></div>
                         </div>
+                      } @else if (code.instructionReference) {
+                        <p class="coding-instruction code-instruction">
+                          {{ code.instructionReference }}
+                        </p>
                       }
                       @if (reviewMode && code.ruleSetDescriptions.length) {
                         <div class="coding-instruction code-instruction">
@@ -1238,6 +1242,7 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
   isNarrowLayout = false;
   reviewPanelCollapsed = false;
   reviewCodingVisible = false;
+  readonly solutionReference = 'Siehe Musterlösung';
   private activeReviewCoding?: ReviewCodingAsText;
   private reviewCodingTargets: ReviewPageCoding[] = [];
   private reviewItemTargets = new Map<string, ReviewPageCoding>();
@@ -1540,12 +1545,14 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
       const searchableText = [
         coding.id,
         coding.label,
+        coding.showSolution ? this.solutionReference : undefined,
         coding.manualInstructionText,
         ...coding.codes.flatMap((code) => [
           code.id,
           code.label,
           code.description,
           code.manualInstructionText,
+          code.instructionReference,
           ...(this.reviewMode ? code.ruleSetDescriptions : []),
         ]),
       ]

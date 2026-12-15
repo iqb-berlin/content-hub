@@ -1881,8 +1881,152 @@ describe('UnitViewComponent', () => {
       const solution = Array.from(host.querySelectorAll('button')).find(
         (button) => button.textContent?.trim() === 'Musterlösung anzeigen',
       )!;
-      return { panel, solution, message };
+      return { panel, solution, message, fixture };
     }
+
+    describe('answer alternatives and shared instructions', () => {
+      const correct: NonNullable<VariableCodingData['codes']>[number] = {
+        id: 1,
+        type: 'FULL_CREDIT',
+        score: 1,
+        ruleSets: [{ rules: [{ method: 'MATCH', parameters: ['100', 'Hundert'] }] }],
+      };
+      const rejection = '<p>Antworten mit 10<sup>2</sup> ablehnen.</p>';
+      it.each([
+        ['identical HTML', rejection],
+        ['different outer formatting', '<b>Antworten mit 10<sup>2</sup> ablehnen.</b>'],
+        [
+          'inline styling',
+          '<p>Antworten mit 10<sup style="font-size: smaller;">2</sup> ablehnen.</p>',
+        ],
+        ['nested formatting', '<p>Antworten mit 10<sup><b>2</b></sup> ablehnen.</p>'],
+      ])(
+        'keeps accepted alternatives when a code 0 note is repeated with %s',
+        async (_, general) => {
+          const { panel } = await renderCoding({
+            codeModel: 'RULES_ONLY',
+            manualInstruction: general,
+            codes: [
+              correct,
+              { id: 0, type: 'RESIDUAL_AUTO', score: 0, manualInstruction: rejection },
+            ],
+          });
+          expect.soft(panel.textContent).toContain("'100'");
+          expect.soft(panel.textContent).toContain("'Hundert'");
+          expect(panel.querySelectorAll('sup')).toHaveLength(1);
+        },
+      );
+
+      it.each([0, 9])(
+        'keeps full-credit alternatives if only the incorrect response has a note (code %s)',
+        async (id) => {
+          const { panel } = await renderCoding({
+            codeModel: 'MANUAL_AND_RULES',
+            codes: [
+              correct,
+              {
+                id,
+                type: 'NO_CREDIT',
+                score: 0,
+                manualInstruction: 'Alle anderen Antworten ablehnen.',
+              },
+            ],
+          });
+          expect(panel.textContent).toContain('Alle anderen Antworten ablehnen.');
+          expect(panel.textContent).toContain("'100'");
+          expect(panel.textContent).toContain("'Hundert'");
+        },
+      );
+
+      it('keeps accepted answers independently of whether general and rejection notes match', async () => {
+        const { panel } = await renderCoding({
+          codeModel: 'RULES_ONLY',
+          manualInstruction: 'Schreibweise beachten.',
+          codes: [
+            correct,
+            {
+              id: 9,
+              type: 'RESIDUAL_AUTO',
+              score: 0,
+              manualInstruction: 'Andere Antworten ablehnen.',
+            },
+          ],
+        });
+        expect(panel.textContent).toContain('Schreibweise beachten.');
+        expect(panel.textContent).toContain('Andere Antworten ablehnen.');
+        expect(panel.textContent).toContain("'100'");
+        expect(panel.textContent).toContain("'Hundert'");
+      });
+
+      it('shows a general instruction shared by all manual codes once and keeps both criteria', async () => {
+        const manualInstruction = 'Auf Rechtschreibung achten.';
+        const { panel } = await renderCoding({
+          codeModel: 'MANUAL_ONLY',
+          manualInstruction,
+          codes: [
+            { id: 1, type: 'FULL_CREDIT', score: 1, label: 'Beide Aspekte', manualInstruction },
+            { id: 0, type: 'NO_CREDIT', score: 0, label: 'Ein Aspekt fehlt', manualInstruction },
+          ],
+        });
+        expect(panel.textContent).toContain('Beide Aspekte');
+        expect(panel.textContent).toContain('Ein Aspekt fehlt');
+        expect(panel.textContent?.match(/Auf Rechtschreibung achten/g)).toHaveLength(1);
+      });
+
+      it('links only the codes sharing an instruction and preserves the full view', async () => {
+        const { panel, fixture } = await renderCoding({
+          codeModel: 'MANUAL_ONLY',
+          manualInstruction: 'Rechenweg prüfen.',
+          codes: [
+            { id: 2, type: 'FULL_CREDIT', score: 2, manualInstruction: '<p>Einheit prüfen.</p>' },
+            {
+              id: 1,
+              type: 'PARTIAL_CREDIT',
+              score: 1,
+              manualInstruction: '<b>Einheit prüfen.</b>',
+            },
+            { id: 0, type: 'NO_CREDIT', score: 0, manualInstruction: 'Rechenweg fehlt.' },
+          ],
+        });
+        expect(panel.textContent).toContain('Rechenweg prüfen.');
+        expect(panel.textContent?.match(/Einheit prüfen/g)).toHaveLength(1);
+        const codes = panel.querySelectorAll('.coding-code');
+        expect(codes[1].textContent).toContain('teilweise richtig');
+        expect(codes[1].nextElementSibling?.textContent).toContain('Siehe Anweisung zu Code 2.');
+        expect(codes[2].nextElementSibling?.textContent).toContain('Rechenweg fehlt.');
+        fixture.componentRef.setInput('featureConfigOverride', { reviewCodingMode: 'FULL' });
+        await fixture.whenStable();
+        expect(panel.textContent?.match(/Einheit prüfen/g)).toHaveLength(2);
+        expect(panel.textContent).not.toContain('Siehe Anweisung');
+      });
+
+      it('finds the visible solution reference without searching hidden answers', async () => {
+        const { panel, fixture } = await renderCoding({
+          codeModel: 'RULES_ONLY',
+          codes: [
+            {
+              id: 1,
+              type: 'FULL_CREDIT',
+              score: 1,
+              ruleSets: [{ rules: [{ method: 'MATCH', parameters: ['Berlin'] }] }],
+            },
+            { id: 0, type: 'RESIDUAL_AUTO', score: 0 },
+          ],
+        });
+        const content = panel.closest<HTMLElement>('.coding-content')!;
+        const input = content.querySelector<HTMLInputElement>('input[type=search]')!;
+        expect(panel.textContent).toContain('Siehe Musterlösung');
+        const search = async (term: string) => {
+          input.value = term;
+          input.dispatchEvent(new Event('input'));
+          await fixture.whenStable();
+        };
+        await search('Berlin');
+        expect(content.textContent).not.toContain('Siehe Musterlösung');
+        await search('Musterlösung');
+        expect(content.textContent).toContain('Siehe Musterlösung');
+      });
+    });
 
     it('keeps manual code labels when only a general instruction is provided', async () => {
       const { panel } = await renderCoding({

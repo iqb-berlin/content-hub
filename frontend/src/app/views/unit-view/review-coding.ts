@@ -14,25 +14,34 @@ export type ReviewCodingAsText = Omit<CodingAsText, 'codes'> &
         description?: string;
         type?: CodeType;
         codeModel?: VariableCodingData['codeModel'];
+        instructionReference?: string;
       })[];
     showSolution?: boolean;
     showScores?: boolean;
   };
 
-// Compare rendered text once on import. Keep meaningful markup and its position
-// in the text, but ignore surrounding presentation like <p> versus <b>.
+function normalizedText(node: Node): string {
+  return node.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+}
+
+// Build the comparison key on a detached fragment only. Process inner elements
+// first so that nested exponents keep their position, independently of styling.
 function instruction(html?: string): Instruction {
   if (typeof html !== 'string' || !html.trim()) return {};
   const fragment = DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true });
   const richContent = 'img, audio, video, table, a, math, svg';
   if (!fragment.textContent?.trim() && !fragment.querySelector(richContent)) return {};
-  const markup = Array.from(fragment.querySelectorAll(`${richContent}, sup, sub, del, s`), (el) => {
-    el.replaceWith('\uFFFC'); // Unicode object replacement character
-    return el.outerHTML;
-  });
   fragment.querySelectorAll('br, p, div, li').forEach((el) => el.after(' '));
-  const text = fragment.textContent?.replace(/\s+/g, ' ').trim();
-  return { manualInstructionText: html, instructionKey: JSON.stringify([text, ...markup]) };
+  const elements = Array.from(fragment.querySelectorAll(`${richContent}, sup, sub, del, s`));
+  const markup = elements.reverse().map((el) => {
+    const key = el.matches(richContent) ? el.outerHTML : [el.localName, normalizedText(el)];
+    el.replaceWith('\uFFFC'); // Unicode object replacement character
+    return key;
+  });
+  return {
+    manualInstructionText: html,
+    instructionKey: JSON.stringify([normalizedText(fragment), ...markup]),
+  };
 }
 
 function ruleDescriptions(code: CodeData, descriptions: string[]): string[] {
@@ -97,6 +106,45 @@ export function reviewCodingText(variables: VariableCodingData[]): ReviewCodingA
   });
 }
 
+// Only group instructions after selecting the visible codes and their rules.
+function groupInstructions(coding: ReviewCodingAsText, codes: ReviewCodingAsText['codes']) {
+  const commonKey = codes[0]?.instructionKey;
+  if (
+    commonKey &&
+    codes.length > 1 &&
+    (!coding.instructionKey || coding.instructionKey === commonKey) &&
+    codes.every((code) => code.instructionKey === commonKey)
+  ) {
+    return {
+      manualInstructionText: coding.manualInstructionText ?? codes[0].manualInstructionText,
+      codes: codes.map((code) => ({ ...code, manualInstructionText: undefined })),
+    };
+  }
+
+  const firstCode = new Map<string, string>();
+  const grouped = codes.map((code) => {
+    const key = code.instructionKey;
+    if (!key) return code;
+    const id = firstCode.get(key);
+    if (id === undefined) {
+      firstCode.set(key, code.id);
+      return code;
+    }
+    return {
+      ...code,
+      manualInstructionText: undefined,
+      instructionReference: `Siehe Anweisung zu Code ${id}.`,
+    };
+  });
+  return {
+    manualInstructionText:
+      coding.instructionKey && firstCode.has(coding.instructionKey)
+        ? undefined
+        : coding.manualInstructionText,
+    codes: grouped,
+  };
+}
+
 // Project only after resolving item-specific source instructions and the combined
 // player solution. Neither the original scheme nor the full view is modified.
 export function compactReviewCoding(
@@ -110,18 +158,15 @@ export function compactReviewCoding(
     hasSolution && !showScores
       ? coding.codes.filter((code) => code.codeModel !== 'RULES_ONLY' || code.id === '0')
       : coding.codes;
-  const duplicate =
-    coding.instructionKey &&
-    candidates.some((code) => code.instructionKey === coding.instructionKey);
-  const manualInstructionText = duplicate ? undefined : coding.manualInstructionText;
-  // A note for code 0 alone does not explain the correct answers, even if repeated above.
-  const needRules =
-    !hasSolution &&
-    !manualInstructionText &&
-    !candidates.some((code) => code.id !== '0' && code.manualInstructionText);
+  const hasInstructions =
+    coding.manualInstructionText || candidates.some((code) => code.manualInstructionText);
   const codes = candidates.flatMap((code) => {
-    const rules =
-      !code.manualInstructionText && (showScores || needRules) ? code.ruleSetDescriptions : [];
+    // A general note or another code's instruction cannot explain this code's
+    // accepted answers. Keep the fallback for schemes without explicit code types.
+    const incorrect =
+      code.type === 'NO_CREDIT' || code.type === 'RESIDUAL' || code.type === 'RESIDUAL_AUTO';
+    const showRules = showScores || (!hasSolution && (!hasInstructions || !incorrect));
+    const rules = !code.manualInstructionText && showRules ? code.ruleSetDescriptions : [];
     const manual = code.codeModel
       ? code.codeModel !== 'RULES_ONLY'
       : !!(coding.manualInstructionText || code.description);
@@ -131,9 +176,8 @@ export function compactReviewCoding(
   });
   return {
     ...coding,
-    manualInstructionText,
+    ...groupInstructions(coding, codes),
     showScores,
     showSolution: hasSolution,
-    codes,
   };
 }

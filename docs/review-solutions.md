@@ -22,19 +22,25 @@ die Auswertung, der Item-Explorer und die Kommentarziele bleiben unverändert.
 
 Die Anzeige richtet sich nach der einzelnen Kodiervariable. Bei manueller oder
 gemischter Kodierung bleiben die Code-Bezeichnungen auch dann sichtbar, wenn
-Studio nur einen allgemeinen Hinweis enthält. Stimmen dieser Hinweis und eine
-Kodieranweisung überein, steht der Text einmal beim Code. Hoch- und tiefgestellte
-Zeichen bleiben beim Vergleich erhalten. So gelten 10² und 102 als unterschiedliche
-Anweisungen. Eine Anweisung zu Code 0 bleibt auch bei automatischer Auswertung
-sichtbar. Bei Teilpunkten erscheinen die hinterlegten Punkte und die Anweisung
-oder Regel je Bewertungsstufe.
+Studio nur einen allgemeinen Hinweis enthält. Eine Anweisung zu Code 0 bleibt
+auch bei automatischer Auswertung sichtbar. Bei Teilpunkten erscheinen die
+hinterlegten Punkte und die Anweisung oder Regel je Bewertungsstufe.
+
+Identische Anweisungen erscheinen je Variable einmal. Steht derselbe Hinweis
+bei der Variable und bei allen Codes, erscheint er über den Codes. Teilen sich
+einzelne Codes eine Anweisung, verweisen die weiteren Codes auf den ersten.
+Ein zusätzlicher allgemeiner Hinweis bleibt erhalten. Der Vergleich berücksichtigt
+Hoch- und Tiefstellungen und ignoriert Schriftgröße und Fettschrift. So bleiben
+10² und 102 unterscheidbar.
 
 **Siehe Musterlösung** erscheint erst, wenn der Player bereit ist und die Lösung
-für die jeweilige Variable in der aktuellen Ansicht darstellen kann. Fehlen
-Anweisung und darstellbare Lösung, erscheinen die verfügbaren Regeln mit ihren
-Antwortalternativen. Ein Hinweis allein zu Code 0 verdeckt die Regeln für
-richtige Antworten auch dann nicht, wenn er zusätzlich als allgemeiner Hinweis
-hinterlegt ist. Es gibt keinen Schalter zum Wechsel in die vollständige Ansicht.
+für die jeweilige Variable in der aktuellen Ansicht darstellen kann. Die Suche
+findet diesen Verweis. Ausgeblendete Antworten liefern keine Treffer.
+Fehlen für eine richtige Antwort eine eigene Anweisung und eine darstellbare
+Lösung, erscheinen die verfügbaren Regeln mit allen Antwortalternativen.
+Das gilt auch bei allgemeinen Hinweisen und Anweisungen für falsche Antworten,
+unabhängig von deren Code-Nummer. Es gibt keinen Schalter zum Wechsel in die
+vollständige Ansicht.
 
 ## Musterlösung im Aufgabenplayer
 
