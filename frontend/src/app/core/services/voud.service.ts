@@ -24,6 +24,7 @@ type PlayerTargetLocations = Record<PlayerTargetIdentifierKind, Map<string, Play
 
 export interface PlayerResponseTarget {
   responseId: string;
+  conditional?: boolean;
   elementType: string;
   identifiers: string[];
   optionCount?: number;
@@ -49,6 +50,7 @@ interface IdentifierBearingNode {
 
 interface IdentifierNodeMatch {
   pageIndex: number;
+  conditional: boolean;
   node: IdentifierBearingNode;
   parent?: IdentifierBearingNode;
 }
@@ -288,6 +290,7 @@ export class VoudService {
 
       return {
         responseId,
+        ...(match.conditional ? { conditional: true } : {}),
         elementType: String(match.node.type || '').trim(),
         identifiers,
         ...(optionCount !== undefined ? { optionCount } : {}),

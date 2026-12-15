@@ -16,12 +16,13 @@ import { ActivatedRoute } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { DomSanitizer } from '@angular/platform-browser';
-import { CodingAsText, CodingSchemeTextFactory } from '@iqb/responses';
+import { CodingAsText } from '@iqb/responses';
 import { Subscription } from 'rxjs';
 import { ApiService } from '../../core/services/api.service';
 import {
   FeatureConfig,
   FilePreviewVomdData,
+  ReviewCodingMode,
   ReviewNavigationItem,
   UnitCommentAvailability,
   UnitViewData,
@@ -40,20 +41,16 @@ import { PendingPersonalSessionStorageService } from '../../core/services/pendin
 import { usesLegacyAspectDropListIds } from '../../core/services/voud-drop-lists';
 import { PlayerTargetLocation, VoudService } from '../../core/services/voud.service';
 import { ReviewNavigationResolver } from './review-navigation';
-import { ReviewPlayerPreviewDirective } from './review-player-preview.directive';
+import {
+  MIN_REVIEW_PLAYER_SCALE,
+  ReviewPlayerPreviewDirective,
+} from './review-player-preview.directive';
 import {
   CodingVariableLike,
   mergePlayerSolutionIntoDataParts,
 } from '../item-explorer/item-explorer-solution-prefill';
 import { deriveReviewSolution, ReviewSolution } from './review-solution';
-
-type ReviewCodingAsText = Omit<CodingAsText, 'codes'> & {
-  manualInstructionText?: string;
-  codes: (CodingAsText['codes'][number] & {
-    manualInstructionText?: string;
-    description?: string;
-  })[];
-};
+import { compactReviewCoding, ReviewCodingAsText, reviewCodingText } from './review-coding';
 
 interface ReviewPageCoding {
   locations: PlayerTargetLocation[];
@@ -126,13 +123,7 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
               class="btn btn-outline btn-sm btn-state"
               type="button"
               (click)="toggleSolution()"
-              [disabled]="
-                codingSchemeLoading ||
-                !definitionContent ||
-                !playerSessionId ||
-                solutionRequestPending ||
-                printMode !== 'off'
-              "
+              [disabled]="codingSchemeLoading || !interactivePlayerReady || solutionRequestPending"
               [attr.aria-pressed]="solutionVisible"
               [attr.aria-busy]="solutionRequestPending"
             >
@@ -145,13 +136,23 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
               }}
             </button>
             <button
-              class="btn btn-outline btn-sm btn-state"
+              type="button"
+              class="btn btn-outline btn-sm btn-state fill-review-height"
+              [attr.aria-pressed]="fillReviewHeight"
+              title="Nutzt die volle Höhe der Vorschau. Die Darstellung der Aufgabe kann sich dadurch ändern."
+              (click)="toggleReviewHeight()"
+            >
+              Höhe ausfüllen
+            </button>
+            <button
+              class="btn btn-outline btn-sm btn-state review-panel-toggle"
               type="button"
               (click)="toggleReviewPanel()"
               [attr.aria-expanded]="!reviewPanelCollapsed"
               aria-controls="unit-additional-data"
             >
-              {{ reviewPanelCollapsed ? 'Reviewbereich einblenden' : 'Reviewbereich ausblenden' }}
+              <span [class.inactive]="reviewPanelCollapsed">Reviewbereich ausblenden</span>
+              <span [class.inactive]="!reviewPanelCollapsed">Reviewbereich einblenden</span>
             </button>
           }
           <select
@@ -169,6 +170,16 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
           </select>
         </div>
       </div>
+
+      @if (reviewMode && reviewCodingMode !== 'FULL') {
+        @if (solutionRequestError) {
+          <p role="alert" class="help-text">{{ solutionRequestError }}</p>
+        } @else if (solutionVisible && reviewSolution.unavailableVariables.length) {
+          <p role="status" class="help-text">
+            Für diese Aufgabe ist nur eine teilweise Musterlösung verfügbar.
+          </p>
+        }
+      }
 
       @if (showCommentBtn && !reviewMode) {
         <app-item-comment-thread
@@ -189,7 +200,10 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
           (reviewMode && !reviewPanelCollapsed) || (panelVisible && resolvedPanelMode === 'split')
         "
         [class.review-mode]="reviewMode"
+        [class.fill-height]="reviewMode && fillReviewHeight"
         [style.--review-panel-width.px]="reviewPanelWidth"
+        [style.--review-min-scale]="minReviewPlayerScale"
+        [style.--review-coding-share]="reviewCodingShare"
       >
         <div class="player-area" [class.print-mode]="printMode !== 'off'">
           <div
@@ -290,7 +304,11 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
 
       <ng-template #panelContent>
         @if (reviewMode && showCodingScheme) {
-          <section class="review-coding-panel" aria-label="Kodierung">
+          <section
+            class="review-coding-panel"
+            [class.expanded]="reviewCodingVisible"
+            aria-label="Kodierung"
+          >
             <button
               class="btn btn-outline btn-sm btn-state"
               type="button"
@@ -326,6 +344,24 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
               </div>
             }
           </section>
+          @if (reviewCodingVisible) {
+            <div
+              class="coding-resize-handle"
+              role="separator"
+              tabindex="0"
+              aria-orientation="horizontal"
+              aria-label="Höhe der Kodierung ändern"
+              aria-controls="review-coding-content"
+              [attr.aria-valuemin]="minCodingShare"
+              [attr.aria-valuemax]="maxCodingShare"
+              [attr.aria-valuenow]="reviewCodingShare"
+              [attr.aria-valuetext]="reviewCodingShare + ' % für die Kodierung'"
+              title="Ziehen oder mit ↑ und ↓ verschieben. Doppelklick für gleiche Höhe."
+              (pointerdown)="startReviewPanelResize($event, 'height')"
+              (keydown)="resizeReviewCodingWithKeyboard($event)"
+              (dblclick)="reviewCodingShare = 50"
+            ></div>
+          }
         }
         <div class="panel-tabs" role="group" aria-label="Zusatzdaten">
           @if (reviewMode) {
@@ -535,8 +571,9 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
       </ng-template>
 
       <ng-template #codingContent>
-        <div class="coding-content">
-          @if (reviewMode && !codingSchemeLoading) {
+        @let compact = reviewCodingMode === 'COMPACT';
+        <div class="coding-content" [class.compact]="compact">
+          @if (reviewMode && !compact && !codingSchemeLoading) {
             <div class="solution-info" role="status">
               <strong>{{ solutionVisible ? 'Musterlösung eingeblendet' : 'Musterlösung' }}</strong>
               <p>{{ reviewSolution.prefill.message }}</p>
@@ -561,11 +598,13 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
             <p class="help-text">Kodierung wird geladen...</p>
           } @else if (codingSchemeAsText?.length) {
             <label class="coding-filter">
-              <span>Kodiervariablen filtern</span>
+              @if (!compact) {
+                <span>Kodiervariablen filtern</span>
+              }
               <input
                 type="search"
                 aria-label="Kodiervariablen filtern"
-                placeholder="ID, Name oder Code"
+                [placeholder]="compact ? 'Kodierung durchsuchen' : 'ID, Name oder Code'"
                 [(ngModel)]="codingFilterText"
               />
             </label>
@@ -578,8 +617,9 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
                 </span>
               </label>
             }
-            @if (visibleCodingSchemeAsText.length) {
-              @for (coding of visibleCodingSchemeAsText; track coding.id) {
+            @let visibleCodings = visibleCodingSchemeAsText;
+            @if (visibleCodings.length) {
+              @for (coding of visibleCodings; track coding.id) {
                 <section
                   class="coding-variable"
                   [class.current-coding]="reviewMode && coding.id === activeReviewCodingId"
@@ -591,15 +631,24 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
                       <span> – {{ coding.label }}</span>
                     }
                   </h4>
-                  @if (reviewMode && coding.source) {
+                  @if (coding.showSolution) {
+                    <p class="solution-reference">{{ solutionReference }}</p>
+                  } @else if (compact && !coding.manualInstructionText && !coding.codes.length) {
+                    <p class="help-text">
+                      Keine Kodieranweisung oder darstellbare Lösung verfügbar.
+                    </p>
+                  }
+                  @if (reviewMode && !compact && coding.source) {
                     <p class="help-text">{{ coding.source }}</p>
                   }
-                  @if (reviewMode && coding.processing) {
+                  @if (reviewMode && !compact && coding.processing) {
                     <p class="help-text">{{ coding.processing }}</p>
                   }
                   @if (coding.manualInstructionText) {
                     <div class="coding-instruction">
-                      <strong>Variablenanweisung</strong>
+                      @if (!compact) {
+                        <strong>Variablenanweisung</strong>
+                      }
                       <div [innerHTML]="coding.manualInstructionText"></div>
                     </div>
                   }
@@ -607,10 +656,14 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
                     @for (code of coding.codes; track code.id) {
                       <div class="coding-code">
                         <strong>{{ reviewMode ? 'Code ' : '' }}{{ code.id }}</strong>
-                        <span class="coding-score"
-                          >({{ code.score
-                          }}{{ reviewMode ? (code.score === 1 ? ' Punkt' : ' Punkte') : '' }})</span
-                        >
+                        @if ((!compact || coding.showScores) && typeof code.score === 'number') {
+                          <span class="coding-score"
+                            >({{ code.score
+                            }}{{
+                              reviewMode ? (code.score === 1 ? ' Punkt' : ' Punkte') : ''
+                            }})</span
+                          >
+                        }
                         <span>{{ code.label }}</span>
                       </div>
                       @if (reviewMode && code.description && code.description !== code.label) {
@@ -618,21 +671,29 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
                       }
                       @if (code.manualInstructionText) {
                         <div class="coding-instruction code-instruction">
-                          <strong>Kodieranweisung</strong>
+                          @if (!compact) {
+                            <strong>Kodieranweisung</strong>
+                          }
                           <div [innerHTML]="code.manualInstructionText"></div>
                         </div>
+                      } @else if (code.instructionReference) {
+                        <p class="coding-instruction code-instruction">
+                          {{ code.instructionReference }}
+                        </p>
                       }
                       @if (reviewMode && code.ruleSetDescriptions.length) {
                         <div class="coding-instruction code-instruction">
-                          <strong>
-                            Kodierregeln:
-                            {{
-                              code.ruleSetOperatorAnd
-                                ? 'Alle folgenden Bedingungen müssen'
-                                : 'Mindestens eine der folgenden Bedingungen muss'
-                            }}
-                            zutreffen
-                          </strong>
+                          @if (!compact || code.ruleSetDescriptions.length > 1) {
+                            <strong>
+                              Kodierregeln:
+                              {{
+                                code.ruleSetOperatorAnd
+                                  ? 'Alle folgenden Bedingungen müssen'
+                                  : 'Mindestens eine der folgenden Bedingungen muss'
+                              }}
+                              zutreffen
+                            </strong>
+                          }
                           <ul>
                             @for (rule of code.ruleSetDescriptions; track $index) {
                               <li>{{ rule }}</li>
@@ -814,29 +875,32 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
       .review-coding-panel {
         display: flex;
         flex-direction: column;
-        flex: 0 1 auto;
+        flex: none;
         min-height: 0;
-        max-height: 50%;
-        margin-bottom: 16px;
-        padding-bottom: 16px;
-        border-bottom: 1px solid var(--color-border);
+        margin-bottom: 12px;
+      }
+      .review-coding-panel.expanded {
+        flex: var(--review-coding-share) 1 0;
+        margin-bottom: 0;
+        overflow-y: auto;
       }
       .review-coding-panel > button {
         flex: none;
         align-self: flex-start;
       }
       .review-coding-body {
-        min-height: 0;
-        margin-top: 12px;
+        flex: 1;
+        min-height: 48px;
+        margin-top: 8px;
         overflow-y: auto;
         scrollbar-gutter: stable;
       }
-      .review-coding-panel + .panel-tabs {
+      .review-coding-panel ~ .panel-tabs {
         margin-top: 0;
       }
       .review-mode .meta-panel.split .panel-content {
-        flex: 1;
-        min-height: min(180px, 50%);
+        flex: calc(100 - var(--review-coding-share)) 1 0;
+        min-height: 0;
         overflow-y: auto;
       }
       .review-mode .player-container.print-mode:not(.review-player-preview) {
@@ -1051,6 +1115,48 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
         margin: 0 0 6px 24px;
         font-size: 0.82rem;
       }
+      .compact .coding-filter {
+        margin-bottom: 8px;
+      }
+      .compact .coding-filter input {
+        padding: 6px 9px;
+      }
+      .compact .coding-codes {
+        gap: 3px;
+      }
+      .compact .coding-score {
+        color: var(--color-primary);
+      }
+      .compact .coding-variable {
+        padding: 10px;
+        overflow-wrap: anywhere;
+        background: var(--color-surface);
+      }
+      .compact .coding-variable h4 {
+        margin: 0 0 6px;
+      }
+      .compact .solution-reference {
+        margin: 0;
+      }
+      .compact .solution-reference + .coding-codes:not(:empty) {
+        margin-top: 6px;
+      }
+      .compact .coding-instruction {
+        margin: 0 0 4px;
+        padding: 0;
+        border: 0;
+        background: none;
+        font-size: inherit;
+        line-height: 1.5;
+      }
+      .compact .coding-instruction ul {
+        margin: 0;
+        padding-left: 1.25rem;
+      }
+      .compact .coding-instruction ul:has(> li:only-child) {
+        padding-left: 0;
+        list-style: none;
+      }
       .coding-content :first-child,
       .richtext-content :first-child {
         margin-top: 0;
@@ -1088,29 +1194,8 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
       }
 
       @media (max-width: 1100px) {
-        .unit-layout.with-panel,
-        .unit-layout.review-mode.with-panel {
+        .unit-layout.with-panel {
           grid-template-columns: minmax(0, 1fr);
-        }
-        .review-mode .meta-panel.split {
-          position: static;
-          display: block;
-          height: auto;
-          max-height: none;
-          overflow: visible;
-        }
-        .review-mode .meta-panel.split .panel-content {
-          min-height: 0;
-          max-height: none;
-        }
-        .review-coding-panel {
-          max-height: none;
-        }
-        .review-coding-body {
-          max-height: 45dvh;
-        }
-        .panel-resize-handle {
-          display: none;
         }
         .panel-mode-select {
           opacity: 0.7;
@@ -1176,7 +1261,9 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
   activeTab: 'comments' | 'transcripts' | 'metadata' | 'coding' | 'richtext' = 'metadata';
   isNarrowLayout = false;
   reviewPanelCollapsed = false;
+  fillReviewHeight = false;
   reviewCodingVisible = false;
+  readonly solutionReference = 'Siehe Musterlösung';
   private activeReviewCoding?: ReviewCodingAsText;
   private reviewCodingTargets: ReviewPageCoding[] = [];
   private reviewItemTargets = new Map<string, ReviewPageCoding>();
@@ -1184,10 +1271,15 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
   get activeReviewCodingId(): string {
     return this.activeReviewCoding?.id || '';
   }
+  readonly minReviewPlayerScale = MIN_REVIEW_PLAYER_SCALE;
+  readonly minCodingShare = 30;
+  readonly maxCodingShare = 70;
+  reviewCodingShare = 50;
   reviewPanelWidth = 360;
 
   // Feature config
   showMetadata = false;
+  reviewCodingMode: ReviewCodingMode = 'FULL';
   showCodingScheme = false;
   showRichText = false;
   showMetadataToggle = false;
@@ -1382,8 +1474,7 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
   private commentItemsRequest: Subscription | null = null;
   private commentItemsLoadToken = 0;
   private unitAbortController: AbortController | null = null;
-  private panelResizeStartX = 0;
-  private panelResizeStartWidth = 0;
+  private applyPanelResize?: (event: PointerEvent) => void;
   private panelResizePointerId: number | null = null;
   private panelResizeHandle: HTMLElement | null = null;
 
@@ -1395,9 +1486,7 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
       this.stopReviewPanelResize();
       return;
     }
-    this.reviewPanelWidth = this.clampReviewPanelWidth(
-      this.panelResizeStartWidth + this.panelResizeStartX - event.clientX,
-    );
+    this.applyPanelResize?.(event);
     this.changeDetector.markForCheck();
   };
   private panelResizeEndHandler = (event: PointerEvent) => {
@@ -1421,6 +1510,10 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
     if (this.pagingMode === 'view-all') return 'on';
     if (this.pagingMode === 'print-ids') return 'on-with-ids';
     return 'off';
+  }
+
+  get interactivePlayerReady(): boolean {
+    return !!this.definitionContent && !!this.playerSessionId && this.printMode === 'off';
   }
 
   get visibleUnitMetadata(): FilePreviewVomdData['unitProfiles'] {
@@ -1452,7 +1545,7 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   get visibleCodingSchemeAsText(): ReviewCodingAsText[] {
-    const visibleCodings =
+    let visibleCodings =
       !this.reviewMode && this.showAllCodingVariables
         ? this.availableCodingSchemeAsText
         : this.availableCodingSchemeAsText.filter((coding) =>
@@ -1463,25 +1556,39 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
         left.id.localeCompare(right.id, 'de', { numeric: true }),
       );
     }
-    const term = this.codingFilterText.trim().toLowerCase();
-    if (!term) return visibleCodings;
+    if (this.reviewCodingMode === 'COMPACT') {
+      const interactive = this.interactivePlayerReady;
+      visibleCodings = visibleCodings.map((coding) =>
+        compactReviewCoding(
+          coding,
+          interactive && this.reviewSolution.availableVariableIds.has(coding.id),
+        ),
+      );
+    }
+    const filter = this.codingFilterText.trim();
+    if (!filter) return visibleCodings;
+    const normalize = (text: string) =>
+      (this.reviewMode ? text.replace(/\s+/g, ' ') : text).toLowerCase();
+    const term = normalize(filter);
+    const instructionField = this.reviewMode ? 'instructionSearchText' : 'manualInstructionText';
     return visibleCodings.filter((coding) => {
       const searchableText = [
         coding.id,
         coding.label,
-        (coding as any).manualInstructionText,
+        coding.showSolution ? this.solutionReference : undefined,
+        coding.manualInstructionText && coding[instructionField],
         ...coding.codes.flatMap((code) => [
           code.id,
           code.label,
           code.description,
-          (code as any).manualInstructionText,
+          code.manualInstructionText && code[instructionField],
+          code.instructionReference,
           ...(this.reviewMode ? code.ruleSetDescriptions : []),
         ]),
       ]
         .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-      return searchableText.includes(term);
+        .join(' ');
+      return normalize(searchableText).includes(term);
     });
   }
 
@@ -1573,7 +1680,11 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
     this.showMetadata = this.reviewMode
       ? featureConfig.hideReviewMetadata !== true
       : !!featureConfig.showMetadata;
-    this.showCodingScheme = this.reviewMode || !!featureConfig.showCodingScheme;
+    this.reviewCodingMode = this.reviewMode ? (featureConfig.reviewCodingMode ?? 'FULL') : 'FULL';
+    this.showCodingScheme = this.reviewMode
+      ? this.reviewCodingMode !== 'NONE'
+      : !!featureConfig.showCodingScheme;
+    if (!this.showCodingScheme) this.reviewCodingVisible = false;
     this.showRichText = !this.reviewMode && !!featureConfig.showRichText;
     this.showMetadataToggle = this.showMetadata || this.showCodingScheme || this.showRichText;
 
@@ -1792,20 +1903,22 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   toggleSolution() {
-    if (
-      !this.reviewMode ||
-      !this.playerSessionId ||
-      this.solutionRequestPending ||
-      this.printMode !== 'off'
-    )
-      return;
-    this.reviewCodingVisible = true;
-    this.reviewPanelCollapsed = false;
-    this.keepReviewCommentEditorVisible();
-    this.revealReviewCoding();
+    if (!this.reviewMode || !this.interactivePlayerReady || this.solutionRequestPending) return;
+    if (this.showCodingScheme) {
+      this.reviewCodingVisible = true;
+      this.reviewPanelCollapsed = false;
+      this.keepReviewCommentEditorVisible();
+      this.revealReviewCoding();
+    }
     this.changeDetector.markForCheck();
-    if (!this.solutionVisible && this.reviewSolution.prefill.status !== 'available') return;
     this.solutionRequestError = '';
+    if (!this.solutionVisible && this.reviewSolution.prefill.status !== 'available') {
+      if (this.reviewCodingMode !== 'FULL') {
+        this.solutionRequestError =
+          'Für diese Aufgabe ist keine eindeutige Musterlösung verfügbar.';
+      }
+      return;
+    }
     if (!this.solutionVisible) {
       // Material choice controls commit their form value on blur. Moving focus
       // into the parent document does not consistently blur them in every browser.
@@ -2047,6 +2160,10 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
     this.panelVisible = !this.panelVisible;
   }
 
+  toggleReviewHeight() {
+    this.fillReviewHeight = !this.fillReviewHeight;
+  }
+
   toggleReviewPanel() {
     this.stopReviewPanelResize();
     this.reviewPanelCollapsed = !this.reviewPanelCollapsed;
@@ -2060,7 +2177,9 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   toggleReviewCoding() {
+    if (!this.showCodingScheme) return;
     this.reviewCodingVisible = !this.reviewCodingVisible;
+    this.stopReviewPanelResize();
     if (this.reviewCodingVisible) {
       this.keepReviewCommentEditorVisible();
       this.revealReviewCoding();
@@ -2099,6 +2218,8 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
         coding = {
           ...coding,
           manualInstructionText: coding.manualInstructionText || source.manualInstructionText,
+          instructionSearchText: coding.instructionSearchText ?? source.instructionSearchText,
+          instructionKey: coding.instructionKey || source.instructionKey,
           codes: coding.codes.length ? coding.codes : source.codes,
         };
       }
@@ -2232,17 +2353,33 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
     );
   }
 
-  startReviewPanelResize(event: PointerEvent) {
-    if (!this.reviewMode || this.isNarrowLayout || event.button !== 0 || event.isPrimary === false)
-      return;
-    event.preventDefault();
-    this.stopReviewPanelResize();
+  startReviewPanelResize(event: PointerEvent, axis: 'width' | 'height' = 'width') {
+    if (!this.reviewMode || event.button !== 0 || event.isPrimary === false) return;
     const handle = event.currentTarget as HTMLElement;
-    handle.focus();
+    this.stopReviewPanelResize();
+    if (axis === 'height') {
+      // Only the two scrollable areas share the space left by the tabs and handle.
+      const coding = handle.previousElementSibling;
+      const comments = this.reviewPanelScrollContent?.nativeElement;
+      if (!coding || !comments) return;
+      const available = coding.clientHeight + comments.clientHeight;
+      if (!available) return;
+      const start = this.reviewCodingShare;
+      const startY = event.clientY;
+      this.applyPanelResize = (move) => {
+        this.setCodingShare(start + ((move.clientY - startY) * 100) / available);
+      };
+    } else {
+      const start = this.displayedPanelWidth(handle);
+      const startX = event.clientX;
+      this.applyPanelResize = (move) => {
+        this.reviewPanelWidth = this.clampReviewPanelWidth(start + startX - move.clientX);
+      };
+    }
+    event.preventDefault();
+    handle.focus({ preventScroll: true });
     this.panelResizePointerId = event.pointerId;
     this.panelResizeHandle = handle;
-    this.panelResizeStartX = event.clientX;
-    this.panelResizeStartWidth = this.reviewPanelWidth;
     handle.addEventListener('lostpointercapture', this.panelResizeEndHandler);
     handle.setPointerCapture?.(event.pointerId);
     window.addEventListener('pointermove', this.panelResizeMoveHandler, true);
@@ -2255,7 +2392,43 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
     const delta = event.key === 'ArrowLeft' ? 24 : -24;
-    this.reviewPanelWidth = this.clampReviewPanelWidth(this.reviewPanelWidth + delta);
+    const width = this.displayedPanelWidth(event.currentTarget as HTMLElement);
+    this.reviewPanelWidth = this.clampReviewPanelWidth(width + delta);
+  }
+
+  private displayedPanelWidth(handle: HTMLElement): number {
+    // The grid may cap the requested width to preserve the player scale.
+    return handle.parentElement?.offsetWidth || this.reviewPanelWidth;
+  }
+
+  resizeReviewCodingWithKeyboard(event: KeyboardEvent) {
+    switch (event.key) {
+      case 'ArrowUp':
+        this.setCodingShare(this.reviewCodingShare - 5);
+        break;
+      case 'ArrowDown':
+        this.setCodingShare(this.reviewCodingShare + 5);
+        break;
+      case 'Home':
+        this.setCodingShare(this.minCodingShare);
+        break;
+      case 'End':
+        this.setCodingShare(this.maxCodingShare);
+        break;
+      case 'Enter':
+        this.setCodingShare(50);
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+  }
+
+  private setCodingShare(share: number) {
+    this.reviewCodingShare = Math.max(
+      this.minCodingShare,
+      Math.min(this.maxCodingShare, Math.round(share)),
+    );
   }
 
   closeOverlayPanel() {
@@ -2408,7 +2581,7 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
         : Array.isArray((codingScheme as any)?.variableCodings)
           ? (codingScheme as any).variableCodings
           : [];
-      const codingSchemeAsText = CodingSchemeTextFactory.asText(variableCodings);
+      const codingSchemeAsText = reviewCodingText(variableCodings);
       if (
         codingSchemeAsText.some((coding) => typeof coding.id !== 'string' || !coding.id.trim()) ||
         new Set(codingSchemeAsText.map((coding) => coding.id.toLowerCase())).size !==
@@ -2416,28 +2589,6 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
       ) {
         throw new Error('Coding variables require a non-empty ID');
       }
-      codingSchemeAsText.forEach((coding, index) => {
-        const rawVariable = variableCodings[index];
-        if (!rawVariable) return;
-        (coding as any).manualInstructionText = rawVariable.manualInstruction;
-        coding.codes.forEach((code) => {
-          const rawCode = rawVariable.codes?.find(
-            (candidate: any) =>
-              (candidate.id === null ? 'null' : candidate.id?.toString(10)) === code.id,
-          );
-          code.ruleSetDescriptions ??= [];
-          if (rawCode) {
-            (code as any).manualInstructionText = rawCode.manualInstruction;
-            (code as any).description = rawCode.label;
-            if (
-              !code.ruleSetDescriptions.length &&
-              ['RESIDUAL', 'RESIDUAL_AUTO'].includes(rawCode.type)
-            ) {
-              code.ruleSetDescriptions = ['Alle anderen Antworten.'];
-            }
-          }
-        });
-      });
       this.codingSchemeAsText = codingSchemeAsText;
       this.codingVariables = variableCodings;
       this.updateReviewSolution();
@@ -2581,7 +2732,6 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
   private onWindowResize() {
     this.stopReviewPanelResize();
     this.isNarrowLayout = window.innerWidth <= 1100;
-    this.reviewPanelWidth = this.clampReviewPanelWidth(this.reviewPanelWidth);
   }
 
   private isAudioVideoCodingVariable(coding: CodingAsText): boolean {
@@ -2602,8 +2752,7 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   private clampReviewPanelWidth(width: number): number {
-    const maxWidth = Math.min(720, Math.max(320, window.innerWidth * 0.6));
-    return Math.round(Math.min(maxWidth, Math.max(320, width)));
+    return Math.round(Math.min(720, Math.max(320, width)));
   }
 
   private stopReviewPanelResize() {
@@ -2611,6 +2760,7 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
     const pointerId = this.panelResizePointerId;
     this.panelResizePointerId = null;
     this.panelResizeHandle = null;
+    this.applyPanelResize = undefined;
     window.removeEventListener('pointermove', this.panelResizeMoveHandler, true);
     window.removeEventListener('pointerup', this.panelResizeEndHandler, true);
     window.removeEventListener('pointercancel', this.panelResizeEndHandler, true);

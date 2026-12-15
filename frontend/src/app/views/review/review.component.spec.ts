@@ -122,6 +122,24 @@ describe('Review configuration', () => {
     component.ngOnDestroy();
   });
 
+  it.each(['FULL', 'NONE', 'COMPACT'] as const)(
+    'saves coding mode %s with the review settings',
+    (mode) => {
+      const { component, api } = setup();
+      api.getReviewConfig.mockReturnValue(of({ ...component.config, reviewCodingMode: 'FULL' }));
+      component.loadConfig();
+      component.config!.reviewCodingMode = mode;
+      api.configureReview.mockReturnValue(of({ ...component.config, configVersion: 2 }));
+      component.configure();
+      expect(api.configureReview).toHaveBeenCalledWith(
+        'ap',
+        expect.objectContaining({ reviewCodingMode: mode }),
+      );
+      expect(component.config!.reviewCodingMode).toBe(mode);
+      component.ngOnDestroy();
+    },
+  );
+
   it.each(['hideReviewMetadata', 'hideReviewDeveloperNames'] as const)(
     'loads, saves and restores %s',
     (setting) => {

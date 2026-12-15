@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { ApiService } from '../../core/services/api.service';
-import { CommentCategory, ReviewReadiness } from '../../core/models/api.models';
+import { CommentCategory, ReviewCodingMode, ReviewReadiness } from '../../core/models/api.models';
 import { BookletSelectionComponent } from '../../shared/components/booklet-selection.component';
 
 interface ReviewMember {
@@ -22,6 +22,7 @@ type EditableCommentCategory = Omit<CommentCategory, 'id'> & { id?: string };
 
 interface ReviewConfig {
   enableReview: boolean;
+  reviewCodingMode?: ReviewCodingMode;
   hideReviewMetadata?: boolean;
   hideReviewDeveloperNames?: boolean;
   visibilityMode: 'PRIVATE' | 'SHARED' | 'GROUP';
@@ -405,6 +406,22 @@ interface ReviewConfig {
         </section>
       }
       @if (access?.canManageReview && config) {
+        <fieldset [disabled]="busy">
+          <legend>Kodierung in der Prüfansicht</legend>
+          <label>
+            Darstellung der Kodierung
+            <select [(ngModel)]="config.reviewCodingMode">
+              <option value="NONE">Keine Kodierung anzeigen</option>
+              <option value="COMPACT">Kompakte Kodierung anzeigen</option>
+              <option value="FULL">Vollständige Kodierung anzeigen</option>
+            </select>
+          </label>
+          <p>
+            Die Auswahl gilt für alle Testhefte dieses Arbeitspakets. Die kompakte Ansicht zeigt
+            Anweisungen, Teilpunkte und bei Bedarf Kodierregeln. Verfügbare Musterlösungen lassen
+            sich in allen drei Einstellungen einblenden.
+          </p>
+        </fieldset>
         <fieldset [disabled]="busy">
           <legend>Metadaten in der Prüfansicht</legend>
           <label>

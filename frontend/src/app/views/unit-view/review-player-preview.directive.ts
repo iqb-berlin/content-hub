@@ -11,7 +11,7 @@ import {
   signal,
 } from '@angular/core';
 
-const MIN_REVIEW_PLAYER_SCALE = 0.6;
+export const MIN_REVIEW_PLAYER_SCALE = 0.6;
 
 @Directive({
   selector: '[appReviewPlayerPreview]',

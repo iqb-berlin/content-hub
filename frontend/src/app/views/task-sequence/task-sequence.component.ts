@@ -80,38 +80,38 @@ interface ReviewBookletOption {
         [class.fullscreen-fallback]="isFallbackFullscreen"
         [attr.aria-busy]="sequenceLoading"
       >
-        @if (isBooklet) {
-          <div class="workspace-heading">
-            <div>
-              <span class="workspace-eyebrow">Testheft-Review</span>
-              <h2>{{ sequenceId }}</h2>
-              <p>
-                {{ bookletName }} <span aria-hidden="true">·</span>
-                {{ sequence.units.length }} Aufgaben
-              </p>
-            </div>
-            @if (reviewBooklets.length > 1) {
-              <button
-                class="btn btn-outline booklet-switcher"
-                (click)="toggleBookletList()"
-                [attr.aria-expanded]="bookletListOpen"
-                [attr.aria-label]="
-                  'Testheft wechseln, aktuell ' +
-                  bookletName +
-                  ', ' +
-                  currentBookletPosition +
-                  ' von ' +
-                  reviewBooklets.length
-                "
-                aria-controls="review-booklet-list"
-              >
-                Testheft wechseln <span aria-hidden="true">⌄</span>
-              </button>
-            }
-          </div>
-        }
         <!-- Navigation bar -->
         <div class="nav-bar">
+          @if (isBooklet) {
+            <div class="workspace-heading">
+              <div>
+                <span class="workspace-eyebrow">Testheft-Review</span>
+                <h2>{{ sequenceId }}</h2>
+                <p>
+                  {{ bookletName }} <span aria-hidden="true">·</span>
+                  {{ sequence.units.length }} Aufgaben
+                </p>
+              </div>
+              @if (reviewBooklets.length > 1) {
+                <button
+                  class="btn btn-outline booklet-switcher"
+                  (click)="toggleBookletList()"
+                  [attr.aria-expanded]="bookletListOpen"
+                  [attr.aria-label]="
+                    'Testheft wechseln, aktuell ' +
+                    bookletName +
+                    ', ' +
+                    currentBookletPosition +
+                    ' von ' +
+                    reviewBooklets.length
+                  "
+                  aria-controls="review-booklet-list"
+                >
+                  Testheft wechseln <span aria-hidden="true">⌄</span>
+                </button>
+              }
+            </div>
+          }
           <div class="sequence-navigation">
             <button class="btn btn-primary" [disabled]="!canGoPrev" (click)="prev()">
               ← Zurück

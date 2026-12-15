@@ -1,3 +1,5 @@
+import { CodingSchemeFactory } from '@iqb/responses';
+import type { VariableCodingData } from '@iqbspecs/coding-scheme';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, provideRouter } from '@angular/router';
@@ -1694,6 +1696,1139 @@ describe('UnitViewComponent', () => {
     expect(component.visibleCodingSchemeAsText).toHaveLength(0);
   });
 
+  it('decides per variable, retains code 0 and only filters on visible rules in compact review', async () => {
+    const { fixture, component, message } = await playerFixture(twoPages, {
+      variableCodings: [
+        {
+          id: 'internal',
+          alias: 'FIRST',
+          sourceType: 'BASE',
+          codeModel: 'RULES_ONLY',
+          processing: ['IGNORE_CASE'],
+          codes: [
+            {
+              id: 1,
+              type: 'FULL_CREDIT',
+              score: 1,
+              manualInstruction: 'Veraltete Anweisung zur Musterlösung',
+              ruleSets: [{ rules: [{ method: 'MATCH', parameters: ['Berlin'] }] }],
+            },
+            { id: 0, type: 'RESIDUAL_AUTO', score: 0, manualInstruction: 'Abweichende Antworten.' },
+          ],
+        },
+        {
+          id: 'SECOND',
+          sourceType: 'BASE',
+          codeModel: 'RULES_ONLY',
+          codes: [
+            {
+              id: 1,
+              type: 'FULL_CREDIT',
+              score: 1,
+              ruleSets: [{ rules: [{ method: 'MATCH', parameters: ['Mo', 'Montag'] }] }],
+            },
+            { id: 0, type: 'RESIDUAL_AUTO', score: 0 },
+          ],
+        },
+        {
+          id: 'open',
+          sourceType: 'BASE',
+          codeModel: 'MANUAL_ONLY',
+          manualInstruction: 'Hinweis',
+          codes: [
+            { id: 1, type: 'FULL_CREDIT', score: 2, manualInstruction: '<p>Hinweis</p>' },
+            { id: 2, type: 'PARTIAL_CREDIT', score: 1, manualInstruction: 'Ein Beispiel' },
+            { id: 0, type: 'NO_CREDIT', score: 0, manualInstruction: 'Kein Beispiel' },
+          ],
+        },
+        { id: 'empty', sourceType: 'BASE', codes: [{ id: 1, type: 'FULL_CREDIT', score: 1 }] },
+      ],
+    });
+    await message({ type: 'vopReadyNotification' });
+    fixture.componentRef.setInput('featureConfigOverride', { reviewCodingMode: 'COMPACT' });
+    component.reviewCodingVisible = true;
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const panel = fixture.nativeElement.querySelector('.coding-content') as HTMLElement;
+    const byId = (id: string) => panel.querySelector<HTMLElement>('[data-coding-id="' + id + '"]')!;
+    expect(panel.textContent).not.toContain('Basisvariable');
+    expect(panel.textContent).not.toContain('Groß-/Kleinschreibung');
+    expect(panel.querySelectorAll('.solution-reference')).toHaveLength(1);
+    expect(byId('FIRST').textContent).toContain('Siehe Musterlösung');
+    expect(byId('FIRST').textContent).toContain('Code 0');
+    expect(byId('FIRST').textContent).toContain('Abweichende Antworten.');
+    expect(byId('FIRST').textContent).not.toContain('Berlin');
+    expect(byId('FIRST').textContent).not.toContain('Veraltete Anweisung');
+    expect(byId('FIRST').querySelector('.coding-score')).toBeNull();
+    expect(byId('SECOND').textContent).toContain("'Mo'");
+    expect(byId('SECOND').textContent).toContain("'Montag'");
+    expect(byId('empty').textContent).toContain('Keine Kodieranweisung');
+    expect(byId('open').textContent?.match(/Hinweis/g)).toHaveLength(1);
+    expect(byId('open').textContent).toContain('teilweise richtig');
+    expect(
+      Array.from(byId('open').querySelectorAll('.coding-score'), (s) => s.textContent),
+    ).toEqual(['(2 Punkte)', '(1 Punkt)', '(0 Punkte)']);
+    component.codingFilterText = 'Berlin';
+    expect(component.visibleCodingSchemeAsText).toHaveLength(0);
+    component.codingFilterText = 'Montag';
+    expect(component.visibleCodingSchemeAsText.map((c) => c.id)).toEqual(['SECOND']);
+    component.codingFilterText = '';
+    component.pagingMode = 'view-all';
+    expect(component.visibleCodingSchemeAsText.find((c) => c.id === 'FIRST')?.showSolution).toBe(
+      false,
+    );
+    component.pagingMode = 'buttons';
+    fixture.componentRef.setInput('featureConfigOverride', { reviewCodingMode: 'FULL' });
+    fixture.detectChanges();
+    expect(panel.textContent).toContain('Basisvariable');
+    expect(panel.textContent).toContain('Berlin');
+    expect(panel.textContent).toContain('Montag');
+  });
+
+  it('does not advertise a different item’s solution on an inherited manual coding', async () => {
+    const { fixture, component, message } = await playerFixture(
+      twoPages,
+      {
+        variableCodings: [
+          { ...solutionScheme.variableCodings[0], alias: 'FIRST' },
+          {
+            id: 'second',
+            alias: 'SECOND',
+            sourceType: 'BASE',
+            codeModel: 'MANUAL_ONLY',
+            manualInstruction: 'Begründung prüfen.',
+            codes: fullCode,
+          },
+          { id: 'total', sourceType: 'SUM_SCORE', deriveSources: ['second'], codes: [] },
+        ],
+      },
+      undefined,
+      [
+        { id: 'I1', variableId: 'FIRST' },
+        { id: 'I2', variableReadOnlyId: 'total', sourceVariable: 'SECOND' },
+      ],
+    );
+    fixture.componentRef.setInput('featureConfigOverride', { reviewCodingMode: 'COMPACT' });
+    fixture.detectChanges();
+    await message({ type: 'vopReadyNotification' });
+    component.toggleReviewCoding();
+    component.navigateToPage(2);
+    fixture.changeDetectorRef.markForCheck();
+    await fixture.whenStable();
+    const active = fixture.nativeElement.querySelector('.current-coding');
+    expect(component.reviewSolution.prefill.status).toBe('available');
+    expect(active.dataset.codingId).toBe('total');
+    expect(active.textContent).toContain('Begründung prüfen.');
+    expect(active.textContent).not.toContain('Siehe Musterlösung');
+    component.codingFilterText = 'Begründung prüfen.';
+    expect(component.visibleCodingSchemeAsText.map((coding) => coding.id)).toContain('total');
+  });
+
+  it('keeps the player solution independent of the hidden coding panel', async () => {
+    const { fixture, component, message } = await playerFixture(
+      JSON.stringify({ pages: [{ elements: [{ alias: 'ANSWER', type: 'text-field' }] }] }),
+      solutionScheme,
+    );
+    fixture.componentRef.setInput('featureConfigOverride', {
+      reviewCodingMode: 'NONE',
+      showCodingScheme: true,
+    });
+    component.reviewPanelCollapsed = true;
+    fixture.detectChanges();
+    await message({ type: 'vopReadyNotification' });
+    component.toggleSolution();
+    fixture.detectChanges();
+    expect(component.solutionVisible).toBe(true);
+    expect(component.reviewPanelCollapsed).toBe(true);
+    expect(component.reviewCodingVisible).toBe(false);
+    fixture.nativeElement.querySelector('button[aria-controls="unit-additional-data"]').click();
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('.review-coding-panel')).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('Sinngemäße');
+    expect(fixture.nativeElement.textContent).toContain('Kommentare');
+    fixture.componentRef.setInput('reviewMode', false);
+    fixture.detectChanges();
+    expect(component.showCodingScheme).toBe(true);
+  });
+
+  it('explains unavailable solutions without pointing to hidden coding', async () => {
+    const { fixture, component, message } = await playerFixture();
+    fixture.componentRef.setInput('featureConfigOverride', { reviewCodingMode: 'NONE' });
+    fixture.detectChanges();
+    await message({ type: 'vopReadyNotification' });
+    component.toggleSolution();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role=alert]').textContent).toContain(
+      'keine eindeutige Musterlösung',
+    );
+    expect(fixture.nativeElement.querySelector('.review-coding-panel')).toBeNull();
+    expect(component.solutionVisible).toBe(false);
+  });
+
+  describe('compact review coding (#310)', () => {
+    async function renderCoding(
+      variable: Omit<VariableCodingData, 'id' | 'sourceType'>,
+      mode: 'FULL' | 'COMPACT' = 'COMPACT',
+      ready = true,
+    ) {
+      const { fixture, component, message } = await playerFixture(twoPages, {
+        variableCodings: [{ id: 'FIRST', sourceType: 'BASE', ...variable }],
+      });
+      fixture.componentRef.setInput('featureConfigOverride', { reviewCodingMode: mode });
+      component.reviewCodingVisible = true;
+      if (ready) await message({ type: 'vopReadyNotification' });
+      fixture.detectChanges();
+      await fixture.whenStable();
+      const host = fixture.nativeElement as HTMLElement;
+      const panel = host.querySelector<HTMLElement>('[data-coding-id="FIRST"]')!;
+      const solution = Array.from(host.querySelectorAll('button')).find(
+        (button) => button.textContent?.trim() === 'Musterlösung anzeigen',
+      )!;
+      return { panel, solution, message, fixture };
+    }
+
+    describe('compact review edge cases (#310)', () => {
+      const match = (answer: string, valueArrayPos?: number) => ({
+        rules: [{ method: 'MATCH' as const, parameters: [answer] }],
+        ...(valueArrayPos === undefined ? {} : { valueArrayPos }),
+      });
+      const base = { id: 'FIRST', sourceType: 'BASE', codeModel: 'RULES_ONLY' } as const;
+      const residual = { id: 0, type: 'RESIDUAL_AUTO', score: 0 } as const;
+      const score = (variable: VariableCodingData, value: string | string[]) =>
+        CodingSchemeFactory.code(
+          [{ id: variable.id, value, status: 'VALUE_CHANGED' }],
+          [variable],
+        )[0];
+
+      it.each(['PARTIAL_CREDIT', 'UNSET'] as const)(
+        'keeps the complete 0/1/2 scale with %s and an implicit zero on NO_CREDIT',
+        async (type) => {
+          const variable: VariableCodingData = {
+            ...base,
+            codes: [
+              { id: 2, type: 'FULL_CREDIT', score: 2, ruleSets: [match('Hund')] },
+              { id: 1, type, label: 'Oberbegriff', score: 1, ruleSets: [match('Tier')] },
+              { id: 0, type: 'NO_CREDIT', ruleSets: [match('Baum')] },
+            ],
+          };
+          expect(['Hund', 'Tier', 'Baum'].map((value) => score(variable, value).score)).toEqual([
+            2, 1, 0,
+          ]);
+          const { panel } = await renderCoding(variable);
+          expect.soft(panel.textContent).toContain('Tier');
+          expect(Array.from(panel.querySelectorAll('.coding-score'), (s) => s.textContent)).toEqual(
+            ['(2 Punkte)', '(1 Punkt)', '(0 Punkte)'],
+          );
+        },
+      );
+
+      it('keeps a labelled zero-point exception before a broader positive rule', async () => {
+        const variable: VariableCodingData = {
+          ...base,
+          codeModel: 'MANUAL_AND_RULES',
+          codes: [
+            {
+              id: 0,
+              type: 'UNSET',
+              label: 'Beispiel',
+              score: 0,
+              manualInstruction: 'Beispiel aus der Aufgabe ablehnen.',
+              ruleSets: [match('Berlin')],
+            },
+            {
+              id: 1,
+              type: 'FULL_CREDIT',
+              score: 1,
+              ruleSets: [{ rules: [{ method: 'MATCH_REGEX', parameters: ['^B.+'] }] }],
+            },
+            { ...residual, id: 9 },
+          ],
+        };
+        expect(['Berlin', 'Bonn'].map((value) => score(variable, value).score)).toEqual([0, 1]);
+        const { panel } = await renderCoding(variable);
+        expect(panel.textContent).toContain('^B.+');
+        expect(panel.textContent).toContain('Berlin');
+      });
+
+      it.each(['rules', 'sets', 'empty set'] as const)(
+        'warns about a required empty condition across %s',
+        async (level) => {
+          const answers = match('Mo\nMontag');
+          const placeholder = match('');
+          const variable: VariableCodingData = {
+            ...base,
+            codes: [
+              {
+                id: 1,
+                type: 'FULL_CREDIT',
+                score: 1,
+                ruleSetOperatorAnd: true,
+                ruleSets:
+                  level === 'rules'
+                    ? [{ ruleOperatorAnd: true, rules: [...placeholder.rules, ...answers.rules] }]
+                    : [level === 'sets' ? placeholder : { rules: [] }, answers],
+              },
+              residual,
+            ],
+          };
+          expect(['Mo', 'Montag'].map((value) => score(variable, value).score)).toEqual([0, 0]);
+          const { panel } = await renderCoding(variable);
+          expect(panel.textContent).toContain('Pflichtbedingung ist leer');
+          expect(panel.textContent).toContain('Montag');
+        },
+      );
+
+      it('distinguishes a single ANY alternative from multiple entries requiring every rule', async () => {
+        const variable: VariableCodingData = {
+          ...base,
+          codes: [
+            {
+              id: 1,
+              type: 'FULL_CREDIT',
+              score: 1,
+              ruleSets: [
+                {
+                  valueArrayPos: 'ANY',
+                  ruleOperatorAnd: false,
+                  rules: [...match('').rules, ...match('Mo').rules],
+                },
+              ],
+            },
+            residual,
+          ],
+        };
+        expect(score(variable, ['Mo']).score).toBe(1);
+        expect(score(variable, ['Mo', 'Mo']).score).toBe(0);
+        const { panel } = await renderCoding(variable);
+        expect(panel.textContent).toContain("Bei einem Eintrag gilt 'Mo'.");
+        expect(panel.textContent).toContain(
+          'Bei mehreren Einträgen ist eine Pflichtbedingung leer',
+        );
+      });
+
+      it('ignores a blank optional MATCH while retaining a valid alternative', async () => {
+        const { panel } = await renderCoding({
+          ...base,
+          codes: [
+            { id: 1, type: 'FULL_CREDIT', score: 1, ruleSets: [match(''), match('Mo\nMontag')] },
+            residual,
+          ],
+        });
+        expect(panel.textContent).toContain('Montag');
+        expect(panel.textContent).not.toContain('Pflichtbedingung');
+      });
+
+      it.each(['5\n', '\r\n5', '5\nkein Wert'])(
+        'keeps a diagnostic instead of prefilling invalid numeric alternatives %j',
+        async (parameter) => {
+          const variable: VariableCodingData = {
+            ...base,
+            codes: [
+              {
+                id: 1,
+                type: 'FULL_CREDIT',
+                score: 1,
+                ruleSets: [{ rules: [{ method: 'NUMERIC_MATCH', parameters: [parameter] }] }],
+              },
+              residual,
+            ],
+          };
+          expect(score(variable, '5').score).toBe(1);
+          const { panel, fixture } = await renderCoding(variable);
+          expect(fixture.componentInstance.reviewSolution.prefill.status).toBe('unavailable');
+          expect(panel.textContent).not.toContain('Siehe Musterlösung');
+          expect(panel.textContent).toContain('Ungültige Zahlenalternative');
+          expect(panel.textContent).toContain("'5'");
+          if (!parameter.includes('kein Wert')) {
+            expect(score(variable, '0').score).toBe(1);
+            expect(panel.textContent).toContain('als 0');
+          }
+        },
+      );
+
+      it('does not present a trailing blank MATCH line as another accepted answer', async () => {
+        const variable: VariableCodingData = {
+          ...base,
+          codes: [
+            { id: 1, type: 'FULL_CREDIT', score: 1, ruleSets: [match('Mo\nMontag\n')] },
+            residual,
+          ],
+        };
+        expect(score(variable, '').status).toBe('INVALID');
+        expect(score(variable, 'Montag').score).toBe(1);
+        const { panel } = await renderCoding(variable);
+        expect(panel.textContent).toContain('Montag');
+        expect(panel.textContent).not.toContain("oder ''");
+      });
+
+      it('explains an empty regex alternative that accepts any non-empty text', async () => {
+        const variable: VariableCodingData = {
+          ...base,
+          codes: [
+            {
+              id: 1,
+              type: 'FULL_CREDIT',
+              score: 1,
+              ruleSets: [{ rules: [{ method: 'MATCH_REGEX', parameters: ['^Mo$\n^Montag$\n'] }] }],
+            },
+            residual,
+          ],
+        };
+        expect(score(variable, 'Di').score).toBe(1);
+        const { panel } = await renderCoding(variable);
+        expect.soft(panel.textContent).not.toContain('FALSCHE PARAMETERZAHL');
+        expect(panel.textContent).toMatch(
+          /nicht leer|nichtleer|beliebig|jede Eingabe|alle Eingaben/i,
+        );
+      });
+
+      it('hides an empty MATCH placeholder beside a manual rejection in mixed coding', async () => {
+        const { panel } = await renderCoding({
+          codeModel: 'MANUAL_AND_RULES',
+          codes: [
+            { id: 1, type: 'FULL_CREDIT', score: 1, ruleSets: [match('Mo'), match('Montag')] },
+            {
+              id: 0,
+              type: 'NO_CREDIT',
+              score: 0,
+              manualInstruction: 'Kein Wochentag.',
+              ruleSets: [match('')],
+            },
+          ],
+        });
+        expect(panel.textContent).toContain('Kein Wochentag.');
+        expect(panel.textContent).not.toContain('FALSCHE PARAMETERZAHL');
+      });
+
+      it('shows the same IQB fraction once with and without cached KaTeX MathML', async () => {
+        const latex = '\\frac{1}{2}';
+        const math =
+          '<span><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML">' +
+          '<semantics><mrow><mfrac><mn>1</mn><mn>2</mn></mfrac></mrow>' +
+          '<annotation encoding="application/x-tex">' +
+          latex +
+          '</annotation></semantics></math></span></span>';
+        const instruction = (body: string) =>
+          '<p>Wert <span class="iqb-math-formula" data-latex="' +
+          latex +
+          '">' +
+          body +
+          '</span></p>';
+        const { panel } = await renderCoding({
+          codeModel: 'MANUAL_ONLY',
+          manualInstruction: instruction(math),
+          codes: [
+            { id: 1, type: 'FULL_CREDIT', score: 1, manualInstruction: instruction('') },
+            { id: 0, type: 'NO_CREDIT', score: 0, manualInstruction: 'Sonst.' },
+          ],
+        });
+        expect.soft(panel.textContent?.match(/Wert/g)).toHaveLength(1);
+        expect(panel.textContent).not.toContain('12' + latex);
+      });
+
+      const renderList = async (variable: VariableCodingData) => {
+        const definition = JSON.stringify({
+          pages: [
+            {
+              elements: [{ id: 'input-1', alias: 'FIRST', type: 'drop-list', onlyOneItem: false }],
+            },
+          ],
+        });
+        const { fixture, component, message } = await playerFixture(definition, {
+          variableCodings: [variable],
+        });
+        fixture.componentRef.setInput('featureConfigOverride', { reviewCodingMode: 'COMPACT' });
+        component.reviewCodingVisible = true;
+        await message({ type: 'vopReadyNotification' });
+        fixture.detectChanges();
+        await fixture.whenStable();
+        const host = fixture.nativeElement as HTMLElement;
+        return host.querySelector<HTMLElement>('[data-coding-id="FIRST"]')!.textContent;
+      };
+
+      it('clarifies that positional rules refer to the sorted list when SORT_ARRAY is set', async () => {
+        const variable: VariableCodingData = {
+          ...base,
+          processing: ['SORT_ARRAY'],
+          codes: [
+            {
+              id: 1,
+              type: 'FULL_CREDIT',
+              score: 1,
+              ruleSetOperatorAnd: true,
+              ruleSets: [match('blau', 0), match('rot', 1)],
+            },
+            residual,
+          ],
+        };
+        const value = ['rot', 'blau'];
+        expect(score(variable, value).score).toBe(1);
+        expect(score({ ...variable, processing: [] }, value).score).toBe(0);
+        expect(await renderList(variable)).toMatch(
+          /sortier|Reihenfolge egal|reihenfolgeunabhängig/i,
+        );
+      });
+
+      it('explains the fallback when the requested list position does not exist in responses 5.2', async () => {
+        const variable: VariableCodingData = {
+          ...base,
+          codes: [{ id: 1, type: 'FULL_CREDIT', score: 1, ruleSets: [match('rot', 1)] }, residual],
+        };
+        expect(
+          [['rot'], ['rot', 'blau'], ['blau', 'rot']].map((value) => score(variable, value).score),
+        ).toEqual([1, 0, 1]);
+        expect(await renderList(variable)).toMatch(
+          /fehl|vorhanden|weniger|einzige|nur ein|kürzer|sonst|existiert/i,
+        );
+      });
+    });
+
+    describe('review regressions for #310', () => {
+      const match = (parameters: string[]) => ({
+        rules: [{ method: 'MATCH' as const, parameters }],
+      });
+
+      it.each([
+        ['MANUAL_AND_RULES', '<p>\u200B</p>'],
+        ['MANUAL_AND_RULES', '<p>\u2060</p>'],
+        ['RULES_ONLY', 'Schreibweise beachten.'],
+      ] as const)(
+        'keeps both accepted answers with %s and a non-applicable note (%s)',
+        async (codeModel, manualInstruction) => {
+          const variable: VariableCodingData = {
+            id: 'FIRST',
+            sourceType: 'BASE',
+            codeModel,
+            codes: [
+              {
+                id: 1,
+                type: 'FULL_CREDIT',
+                score: 1,
+                manualInstruction,
+                ruleSets: [match(['Mo', 'Montag'])],
+              },
+              { id: 0, type: 'RESIDUAL_AUTO', score: 0, manualInstruction: 'Andere ablehnen.' },
+            ],
+          };
+          const scores = ['Mo', 'Montag', 'Di'].map(
+            (value) =>
+              CodingSchemeFactory.code(
+                [{ id: variable.id, value, status: 'VALUE_CHANGED' }],
+                [variable],
+              )[0].score,
+          );
+          expect(scores).toEqual([1, 1, 0]);
+          const { panel } = await renderCoding(variable);
+          expect(panel.textContent).not.toContain('Siehe Musterlösung');
+          expect(panel.textContent).toContain('Andere ablehnen.');
+          expect(panel.textContent).toMatch(/\bMo\b/);
+          expect(panel.textContent).toContain('Montag');
+        },
+      );
+
+      it.each([
+        ['<p>New York</p>', '<p>New</p><p>York</p>'],
+        ['<p>New York</p>', '<p>New<br>York</p>'],
+        ['<p>15</p>', '1<div>5</div>'],
+        [
+          '<p>Wert <span class="iqb-math-formula" data-latex="x"></span></p>',
+          '<p>Wert <span class="iqb-math-formula" data-latex="y"></span></p>',
+        ],
+      ])('keeps distinct criteria assigned to their own codes (%s, %s)', async (yes, no) => {
+        const { panel } = await renderCoding({
+          codeModel: 'MANUAL_ONLY',
+          codes: [
+            { id: 1, type: 'FULL_CREDIT', manualInstruction: yes },
+            { id: 0, type: 'NO_CREDIT', manualInstruction: no },
+          ],
+        });
+        expect(panel.querySelectorAll('.code-instruction')).toHaveLength(2);
+        expect(panel.textContent).not.toContain('Siehe Anweisung');
+        if (yes.includes('data-latex')) {
+          const instructions = panel.querySelectorAll('.code-instruction');
+          expect(instructions[0].textContent).toContain('x');
+          expect(instructions[1].textContent).toContain('y');
+        }
+      });
+
+      it('does not present an empty MATCH placeholder as a manual rejection criterion', async () => {
+        const { panel } = await renderCoding({
+          codeModel: 'MANUAL_ONLY',
+          codes: [
+            {
+              id: 1,
+              type: 'FULL_CREDIT',
+              score: 1,
+              manualInstruction: 'Wort richtig geschrieben.',
+              ruleSets: [match([''])],
+            },
+            {
+              id: 0,
+              type: 'NO_CREDIT',
+              score: 0,
+              manualInstruction: 'Wort falsch geschrieben.',
+              ruleSets: [match([''])],
+            },
+          ],
+        });
+        expect(panel.textContent).toContain('Wort richtig geschrieben.');
+        expect(panel.textContent).toContain('Wort falsch geschrieben.');
+        expect(panel.textContent).not.toContain('FALSCHE PARAMETERZAHL/TYPFEHLER');
+      });
+
+      it('distinguishes all members from a single matching member in alternative rules', async () => {
+        const variable = (id: string, all: boolean): VariableCodingData => ({
+          id,
+          sourceType: 'BASE',
+          codeModel: 'RULES_ONLY',
+          codes: [
+            {
+              id: 1,
+              type: 'FULL_CREDIT',
+              score: 1,
+              ruleSets: [
+                {
+                  ...(all ? { valueArrayPos: 'ANY' as const } : {}),
+                  rules: [{ method: 'MATCH_REGEX', parameters: ['^rot$', '^grün$'] }],
+                },
+              ],
+            },
+            { id: 0, type: 'RESIDUAL_AUTO', score: 0 },
+          ],
+        });
+        const variableCodings = [variable('FIRST', false), variable('SECOND', true)];
+        const coded = CodingSchemeFactory.code(
+          variableCodings.map(({ id }) => ({
+            id,
+            value: ['rot', 'blau'],
+            status: 'VALUE_CHANGED' as const,
+          })),
+          variableCodings,
+        );
+        expect(coded.map(({ score }) => score)).toEqual([1, 0]);
+        const { fixture, component, message } = await playerFixture(twoPages, { variableCodings });
+        fixture.componentRef.setInput('featureConfigOverride', { reviewCodingMode: 'COMPACT' });
+        component.reviewCodingVisible = true;
+        await message({ type: 'vopReadyNotification' });
+        fixture.detectChanges();
+        await fixture.whenStable();
+        const rules = Array.from(
+          (fixture.nativeElement as HTMLElement).querySelectorAll('.coding-variable .coding-codes'),
+          (el) => el.textContent,
+        );
+        expect(rules).toHaveLength(2);
+        expect(rules[0]).not.toEqual(rules[1]);
+      });
+
+      it('includes the effective zero score of the automatic residual in partial credit', async () => {
+        const variable: VariableCodingData = {
+          id: 'FIRST',
+          sourceType: 'BASE',
+          codeModel: 'RULES_ONLY',
+          codes: [
+            { id: 2, type: 'FULL_CREDIT', score: 2, ruleSets: [match(['Hund'])] },
+            { id: 1, type: 'PARTIAL_CREDIT', score: 1, ruleSets: [match(['Tier'])] },
+            { id: 0, type: 'RESIDUAL_AUTO' },
+          ],
+        };
+        const result = CodingSchemeFactory.code(
+          [{ id: variable.id, value: 'Baum', status: 'VALUE_CHANGED' }],
+          [variable],
+        )[0];
+        expect(result).toMatchObject({ code: 0, score: 0, status: 'CODING_COMPLETE' });
+        const { panel } = await renderCoding(variable);
+        expect(Array.from(panel.querySelectorAll('.coding-score'), (el) => el.textContent)).toEqual(
+          ['(2 Punkte)', '(1 Punkt)', '(0 Punkte)'],
+        );
+      });
+    });
+
+    describe('answer alternatives and shared instructions', () => {
+      const correct: NonNullable<VariableCodingData['codes']>[number] = {
+        id: 1,
+        type: 'FULL_CREDIT',
+        score: 1,
+        ruleSets: [{ rules: [{ method: 'MATCH', parameters: ['100', 'Hundert'] }] }],
+      };
+      const rejection = '<p>Antworten mit 10<sup>2</sup> ablehnen.</p>';
+      it.each([
+        ['identical HTML', rejection],
+        ['different outer formatting', '<b>Antworten mit 10<sup>2</sup> ablehnen.</b>'],
+        [
+          'inline styling',
+          '<p>Antworten mit 10<sup style="font-size: smaller;">2</sup> ablehnen.</p>',
+        ],
+        ['nested formatting', '<p>Antworten mit 10<sup><b>2</b></sup> ablehnen.</p>'],
+      ])(
+        'keeps accepted alternatives when a code 0 note is repeated with %s',
+        async (_, general) => {
+          const { panel } = await renderCoding({
+            codeModel: 'RULES_ONLY',
+            manualInstruction: general,
+            codes: [
+              correct,
+              { id: 0, type: 'RESIDUAL_AUTO', score: 0, manualInstruction: rejection },
+            ],
+          });
+          expect.soft(panel.textContent).toContain("'100'");
+          expect.soft(panel.textContent).toContain("'Hundert'");
+          expect(panel.querySelectorAll('sup')).toHaveLength(1);
+        },
+      );
+
+      it.each([0, 9])(
+        'keeps full-credit alternatives if only the incorrect response has a note (code %s)',
+        async (id) => {
+          const { panel } = await renderCoding({
+            codeModel: 'MANUAL_AND_RULES',
+            codes: [
+              correct,
+              {
+                id,
+                type: 'NO_CREDIT',
+                score: 0,
+                manualInstruction: 'Alle anderen Antworten ablehnen.',
+              },
+            ],
+          });
+          expect(panel.textContent).toContain('Alle anderen Antworten ablehnen.');
+          expect(panel.textContent).toContain("'100'");
+          expect(panel.textContent).toContain("'Hundert'");
+        },
+      );
+
+      it('keeps accepted answers independently of whether general and rejection notes match', async () => {
+        const { panel } = await renderCoding({
+          codeModel: 'RULES_ONLY',
+          manualInstruction: 'Schreibweise beachten.',
+          codes: [
+            correct,
+            {
+              id: 9,
+              type: 'RESIDUAL_AUTO',
+              score: 0,
+              manualInstruction: 'Andere Antworten ablehnen.',
+            },
+          ],
+        });
+        expect(panel.textContent).toContain('Schreibweise beachten.');
+        expect(panel.textContent).toContain('Andere Antworten ablehnen.');
+        expect(panel.textContent).toContain("'100'");
+        expect(panel.textContent).toContain("'Hundert'");
+      });
+
+      it('shows a general instruction shared by all manual codes once and keeps both criteria', async () => {
+        const manualInstruction = 'Auf Rechtschreibung achten.';
+        const { panel } = await renderCoding({
+          codeModel: 'MANUAL_ONLY',
+          manualInstruction,
+          codes: [
+            { id: 1, type: 'FULL_CREDIT', score: 1, label: 'Beide Aspekte', manualInstruction },
+            { id: 0, type: 'NO_CREDIT', score: 0, label: 'Ein Aspekt fehlt', manualInstruction },
+          ],
+        });
+        expect(panel.textContent).toContain('Beide Aspekte');
+        expect(panel.textContent).toContain('Ein Aspekt fehlt');
+        expect(panel.textContent?.match(/Auf Rechtschreibung achten/g)).toHaveLength(1);
+      });
+
+      it('links only the codes sharing an instruction and preserves the full view', async () => {
+        const { panel, fixture } = await renderCoding({
+          codeModel: 'MANUAL_ONLY',
+          manualInstruction: 'Rechenweg prüfen.',
+          codes: [
+            { id: 2, type: 'FULL_CREDIT', score: 2, manualInstruction: '<p>Einheit prüfen.</p>' },
+            {
+              id: 1,
+              type: 'PARTIAL_CREDIT',
+              score: 1,
+              manualInstruction: '<b>Einheit prüfen.</b>',
+            },
+            { id: 0, type: 'NO_CREDIT', score: 0, manualInstruction: 'Rechenweg fehlt.' },
+          ],
+        });
+        expect(panel.textContent).toContain('Rechenweg prüfen.');
+        expect(panel.textContent?.match(/Einheit prüfen/g)).toHaveLength(1);
+        const codes = panel.querySelectorAll('.coding-code');
+        expect(codes[1].textContent).toContain('teilweise richtig');
+        expect(codes[1].nextElementSibling?.textContent).toContain('Siehe Anweisung zu Code 2.');
+        expect(codes[2].nextElementSibling?.textContent).toContain('Rechenweg fehlt.');
+        fixture.componentRef.setInput('featureConfigOverride', { reviewCodingMode: 'FULL' });
+        await fixture.whenStable();
+        expect(panel.textContent?.match(/Einheit prüfen/g)).toHaveLength(2);
+        expect(panel.textContent).not.toContain('Siehe Anweisung');
+      });
+
+      it('finds the visible solution reference without searching hidden answers', async () => {
+        const { panel, fixture } = await renderCoding({
+          codeModel: 'RULES_ONLY',
+          codes: [
+            {
+              id: 1,
+              type: 'FULL_CREDIT',
+              score: 1,
+              ruleSets: [{ rules: [{ method: 'MATCH', parameters: ['Berlin'] }] }],
+            },
+            { id: 0, type: 'RESIDUAL_AUTO', score: 0 },
+          ],
+        });
+        const content = panel.closest<HTMLElement>('.coding-content')!;
+        const input = content.querySelector<HTMLInputElement>('input[type=search]')!;
+        expect(panel.textContent).toContain('Siehe Musterlösung');
+        const search = async (term: string) => {
+          input.value = term;
+          input.dispatchEvent(new Event('input'));
+          await fixture.whenStable();
+        };
+        await search('Berlin');
+        expect(content.textContent).not.toContain('Siehe Musterlösung');
+        await search('Musterlösung');
+        expect(content.textContent).toContain('Siehe Musterlösung');
+      });
+    });
+
+    describe('excluded answers and structured grading instructions', () => {
+      it.each([
+        ['FULL', 'RULES_ONLY', 'Nur den Zahlenwert bewerten.'],
+        ['COMPACT', 'RULES_ONLY', undefined],
+        ['COMPACT', 'RULES_ONLY', 'Nur den Zahlenwert bewerten.'],
+        ['COMPACT', 'MANUAL_AND_RULES', 'Nur den Zahlenwert bewerten.'],
+      ] as const)(
+        'keeps the explicit exclusion before the accepted range in %s, %s (note: %s)',
+        async (mode, codeModel, manualInstruction) => {
+          const variable: VariableCodingData = {
+            id: 'FIRST',
+            sourceType: 'BASE',
+            codeModel,
+            manualInstruction,
+            codes: [
+              {
+                id: 0,
+                type: 'NO_CREDIT',
+                score: 0,
+                ruleSets: [{ rules: [{ method: 'NUMERIC_MATCH', parameters: ['0'] }] }],
+              },
+              {
+                id: 1,
+                type: 'FULL_CREDIT',
+                score: 1,
+                ruleSets: [{ rules: [{ method: 'NUMERIC_FULL_RANGE', parameters: ['-5', '5'] }] }],
+              },
+              { id: 9, type: 'RESIDUAL_AUTO', score: 0 },
+            ],
+          };
+          const scores = ['-5', '0', '5', '6'].map(
+            (value) =>
+              CodingSchemeFactory.code(
+                [{ id: variable.id, value, status: 'VALUE_CHANGED' }],
+                [variable],
+              )[0].score,
+          );
+          expect(scores).toEqual([1, 0, 1, 0]);
+          const { panel } = await renderCoding(variable, mode);
+          expect(panel.textContent).not.toContain('Siehe Musterlösung');
+          expect(panel.textContent).toContain("mindestens '-5'");
+          expect(panel.textContent).toContain("maximal '5'");
+          expect(panel.textContent).toContain("Übereinstimmung (numerisch) mit '0'");
+        },
+      );
+
+      it.each(['FULL', 'COMPACT'] as const)(
+        'distinguishes one multi-word answer from separate list entries in %s',
+        async (mode) => {
+          const { panel } = await renderCoding(
+            {
+              codeModel: 'MANUAL_ONLY',
+              codes: [
+                {
+                  id: 1,
+                  type: 'FULL_CREDIT',
+                  score: 1,
+                  manualInstruction: '<ul><li>New York</li></ul>',
+                },
+                {
+                  id: 0,
+                  type: 'NO_CREDIT',
+                  score: 0,
+                  manualInstruction: '<ul><li>New</li><li>York</li></ul>',
+                },
+              ],
+            },
+            mode,
+          );
+          const lists = Array.from(panel.querySelectorAll('ul'), (list) =>
+            Array.from(list.querySelectorAll('li'), (item) => item.textContent),
+          );
+          expect(lists).toEqual([['New York'], ['New', 'York']]);
+        },
+      );
+    });
+
+    describe('manual aggregate labels and searchable instructions', () => {
+      it('searches a shared note once it moves above the codes and ignores HTML attributes', async () => {
+        const manualInstruction = '<b title="Formatierung">Menge</b>&nbsp;prüfen.';
+        const { fixture, panel } = await renderCoding({
+          codeModel: 'MANUAL_ONLY',
+          codes: [
+            { id: 1, type: 'FULL_CREDIT', manualInstruction },
+            { id: 0, type: 'NO_CREDIT', manualInstruction: 'Menge prüfen.' },
+          ],
+        });
+        expect(panel.querySelectorAll('.coding-instruction')).toHaveLength(1);
+        const component = fixture.componentInstance;
+        component.codingFilterText = '  MENGE   prüfen.  ';
+        expect(component.visibleCodingSchemeAsText).toHaveLength(1);
+        component.codingFilterText = 'Formatierung';
+        expect(component.visibleCodingSchemeAsText).toHaveLength(0);
+      });
+
+      it('indexes list entries and superscripts before comparing the markup', async () => {
+        const { fixture } = await renderCoding({
+          codeModel: 'MANUAL_ONLY',
+          manualInstruction: '<ul><li>10<sup>2</sup></li><li>Hundert</li></ul>',
+          codes: [{ id: 1, type: 'FULL_CREDIT' }],
+        });
+        const component = fixture.componentInstance;
+        component.codingFilterText = 'Hundert';
+        expect(component.visibleCodingSchemeAsText).toHaveLength(1);
+        component.codingFilterText = '2';
+        expect(component.visibleCodingSchemeAsText).toHaveLength(1);
+        component.codingFilterText = 'sup';
+        expect(component.visibleCodingSchemeAsText).toHaveLength(0);
+      });
+
+      it.each([
+        ['FULL', undefined, 'Begründung vollständig'],
+        ['COMPACT', 'MANUAL_ONLY', 'Begründung vollständig'],
+        ['COMPACT', undefined, 'Begründung vollständig'],
+        ['COMPACT', undefined, undefined],
+      ] as const)(
+        'keeps both labels of a MANUAL aggregate in %s (code model %s, label %s)',
+        async (reviewCodingMode, codeModel, label) => {
+          const { fixture, component, message } = await playerFixture(twoPages, {
+            variableCodings: [
+              { id: 'FIRST', sourceType: 'BASE', codes: fullCode },
+              { id: 'SECOND', sourceType: 'BASE', codes: fullCode },
+              {
+                id: 'gesamt',
+                sourceType: 'MANUAL',
+                deriveSources: ['FIRST', 'SECOND'],
+                codeModel,
+                codes: [
+                  { id: 1, type: 'FULL_CREDIT', score: 1, label },
+                  { id: 0, type: 'NO_CREDIT', score: 0 },
+                ],
+              },
+            ],
+          });
+          fixture.componentRef.setInput('featureConfigOverride', { reviewCodingMode });
+          component.reviewCodingVisible = true;
+          await message({ type: 'vopReadyNotification' });
+          fixture.detectChanges();
+          await fixture.whenStable();
+          const panel = fixture.nativeElement.querySelector('[data-coding-id="gesamt"]');
+          if (label) expect(panel.textContent).toContain(label);
+          expect(panel.textContent).toContain('richtig');
+          expect(panel.textContent).toContain('falsch');
+        },
+      );
+
+      it.each([
+        ['FULL', '<b>Beide Aspekte</b> nennen.'],
+        ['COMPACT', 'Beide Aspekte nennen.'],
+        ['COMPACT', '<b>Beide Aspekte</b> nennen.'],
+        ['COMPACT', 'Beide&nbsp;Aspekte nennen.'],
+      ] as const)(
+        'finds the visible instruction after grouping repeated notes in %s (%s)',
+        async (mode, manualInstruction) => {
+          const phrase = 'Beide Aspekte nennen.';
+          const { panel, fixture } = await renderCoding(
+            {
+              codeModel: 'MANUAL_ONLY',
+              manualInstruction: phrase,
+              codes: [
+                { id: 1, type: 'FULL_CREDIT', score: 1, manualInstruction },
+                { id: 0, type: 'NO_CREDIT', score: 0, manualInstruction: 'Ein Aspekt fehlt.' },
+              ],
+            },
+            mode,
+          );
+          const content = panel.closest<HTMLElement>('.coding-content')!;
+          const input = content.querySelector<HTMLInputElement>('input[type=search]')!;
+          expect(panel.textContent?.replace(/\s+/g, ' ')).toContain(phrase);
+          input.value = phrase;
+          input.dispatchEvent(new Event('input'));
+          await fixture.whenStable();
+          expect(content.querySelector('[data-coding-id="FIRST"]')).not.toBeNull();
+        },
+      );
+    });
+
+    describe('shared grading notes and optional code models', () => {
+      it.each([
+        ['FULL', true],
+        ['COMPACT', false],
+        ['COMPACT', true],
+      ] as const)(
+        'shows rules for all scores in %s (general note repeated on codes: %s)',
+        async (mode, repeated) => {
+          const general = 'Groß- und Kleinschreibung ignorieren.';
+          const manualInstruction = repeated ? general : undefined;
+          const { panel } = await renderCoding(
+            {
+              codeModel: 'MANUAL_AND_RULES',
+              processing: ['IGNORE_CASE'],
+              manualInstruction: general,
+              codes: [
+                {
+                  id: 2,
+                  type: 'FULL_CREDIT',
+                  score: 2,
+                  manualInstruction,
+                  ruleSets: [{ rules: [{ method: 'MATCH', parameters: ['Hund', 'Dackel'] }] }],
+                },
+                {
+                  id: 1,
+                  type: 'PARTIAL_CREDIT',
+                  score: 1,
+                  manualInstruction,
+                  ruleSets: [{ rules: [{ method: 'MATCH', parameters: ['Tier'] }] }],
+                },
+                { id: 0, type: 'RESIDUAL_AUTO', score: 0, manualInstruction },
+              ],
+            },
+            mode,
+          );
+          expect(panel.textContent?.match(/Groß- und Kleinschreibung ignorieren\./g)).toHaveLength(
+            mode === 'FULL' ? 4 : 1,
+          );
+          expect(panel.textContent).toContain('2 Punkte');
+          expect(panel.textContent).toContain('1 Punkt');
+          expect(panel.textContent).toContain('0 Punkte');
+          expect.soft(panel.textContent).toContain('Hund');
+          expect.soft(panel.textContent).toContain('Dackel');
+          expect.soft(panel.textContent).toContain('Tier');
+          expect(panel.textContent).toContain('Alle anderen Antworten.');
+        },
+      );
+
+      it.each(['MANUAL_ONLY', undefined] as const)(
+        'preserves both manual labels with only one code instruction (code model %s)',
+        async (codeModel) => {
+          const { panel } = await renderCoding({
+            codeModel,
+            codes: [
+              { id: 1, score: 1, type: 'FULL_CREDIT' },
+              {
+                id: 0,
+                score: 0,
+                type: 'NO_CREDIT',
+                manualInstruction: 'Wenn die Begründung fehlt.',
+              },
+            ],
+          });
+          expect(panel.textContent).toContain('Wenn die Begründung fehlt.');
+          expect(panel.querySelectorAll('.coding-code')).toHaveLength(2);
+          expect(panel.textContent).toContain('falsch');
+          expect(panel.textContent).toContain('richtig');
+        },
+      );
+    });
+
+    it('keeps manual code labels when only a general instruction is provided', async () => {
+      const { panel } = await renderCoding({
+        codeModel: 'MANUAL_ONLY',
+        manualInstruction: 'Sinngemäße Antworten gelten.',
+        codes: [
+          { id: 1, score: 1, type: 'FULL_CREDIT', label: 'Beide Aspekte genannt' },
+          { id: 0, score: 0, type: 'NO_CREDIT', label: 'Mindestens ein Aspekt fehlt' },
+        ],
+      });
+      expect(panel.textContent).toContain('Sinngemäße Antworten gelten.');
+      expect(panel.textContent).toContain('Beide Aspekte genannt');
+      expect(panel.textContent).toContain('richtig');
+      expect(panel.textContent).toContain('falsch');
+      expect(panel.textContent).toContain('Mindestens ein Aspekt fehlt');
+    });
+
+    it.each([undefined, '<p>Sonstige Antworten ablehnen.</p>'])(
+      'keeps correct alternatives alongside a code 0 note (general instruction %s)',
+      async (manualInstruction) => {
+        const { panel } = await renderCoding({
+          codeModel: 'RULES_ONLY',
+          manualInstruction,
+          codes: [
+            {
+              id: 1,
+              type: 'FULL_CREDIT',
+              score: 1,
+              ruleSets: [{ rules: [{ method: 'MATCH', parameters: ['Mo', 'Montag'] }] }],
+            },
+            {
+              id: 0,
+              type: 'RESIDUAL_AUTO',
+              score: 0,
+              manualInstruction: 'Sonstige Antworten ablehnen.',
+            },
+          ],
+        });
+        expect(panel.textContent?.match(/Sonstige Antworten ablehnen/g)).toHaveLength(1);
+        expect(panel.textContent).toContain("'Mo'");
+        expect(panel.textContent).toContain("'Montag'");
+      },
+    );
+
+    it.each(['FULL', 'COMPACT'] as const)(
+      'distinguishes a power from a plain number in %s mode',
+      async (mode) => {
+        const { panel } = await renderCoding(
+          {
+            codeModel: 'MANUAL_ONLY',
+            manualInstruction: '<p>10<sup>2</sup></p>',
+            codes: [
+              { id: 1, score: 1, type: 'FULL_CREDIT', manualInstruction: '<p>100</p>' },
+              { id: 0, score: 0, type: 'NO_CREDIT', manualInstruction: '<p>102</p>' },
+            ],
+          },
+          mode,
+        );
+        expect(panel.textContent).toContain('102');
+        expect(panel.querySelector('sup')?.textContent).toEqual('2');
+      },
+    );
+
+    it.each([false, true])(
+      'only substitutes a solution reference when the player is ready (ready %s)',
+      async (ready) => {
+        const { panel, solution, message } = await renderCoding(
+          {
+            codeModel: 'RULES_ONLY',
+            codes: [
+              {
+                id: 1,
+                type: 'FULL_CREDIT',
+                score: 1,
+                ruleSets: [{ rules: [{ method: 'MATCH', parameters: ['Berlin'] }] }],
+              },
+              { id: 0, type: 'RESIDUAL_AUTO', score: 0 },
+            ],
+          },
+          'COMPACT',
+          ready,
+        );
+        expect(solution.disabled).toEqual(!ready);
+        if (!ready) {
+          expect(panel.textContent).toContain('Berlin');
+          expect(panel.textContent).not.toContain('Siehe Musterlösung');
+          await message({ type: 'vopReadyNotification' });
+        }
+        expect(solution.disabled).toBe(false);
+        expect(panel.textContent).toContain('Siehe Musterlösung');
+        expect(panel.textContent).not.toContain('Berlin');
+      },
+    );
+  });
+
   it('keeps the coding tab available in the ordinary unit view', async () => {
     const { fixture, component } = await playerFixture(undefined, solutionScheme);
     fixture.componentRef.setInput('reviewMode', false);
@@ -2682,6 +3817,12 @@ describe('UnitViewComponent', () => {
     codingFilter.dispatchEvent(new Event('input'));
     fixture.detectChanges();
 
+    const splitter = fixture.nativeElement.querySelector('.coding-resize-handle') as HTMLElement;
+    for (const key of ['End', 'ArrowDown', 'ArrowUp']) {
+      splitter.dispatchEvent(new KeyboardEvent('keydown', { key }));
+    }
+    expect(component.reviewCodingShare).toBe(65);
+
     const pagingModes = Array.from(
       fixture.nativeElement.querySelectorAll(
         'select[aria-label="Seitendarstellung der Aufgabe"] option',
@@ -2732,6 +3873,10 @@ describe('UnitViewComponent', () => {
     fixture.detectChanges();
     expect(component.codingFilterText).toBe('');
     expect(component.showAllCodingVariables).toBe(false);
+    expect(component.reviewCodingShare).toBe(65);
+    expect(
+      fixture.nativeElement.querySelector('.coding-resize-handle')?.getAttribute('aria-valuenow'),
+    ).toBe('65');
     expect(api.getViewUnit).toHaveBeenLastCalledWith('ap-1', 'u2');
     expect(fixture.nativeElement.querySelector('h1').textContent).toContain('Aufgabe 2');
     (fixture.nativeElement.querySelectorAll('.panel-tabs .tab')[0] as HTMLButtonElement).click();
@@ -2816,6 +3961,34 @@ describe('Review panel interactions', () => {
       pointer(window, 'pointermove', { clientX: 600 });
       expect(view.reviewPanelWidth).toBe(initialWidth + 70);
       expect(release).toHaveBeenCalledWith(1);
+    } finally {
+      view.ngOnDestroy();
+    }
+  });
+
+  it('resizes coding without changing the panel width and stops when coding is hidden', () => {
+    const view = component();
+    view.showCodingScheme = true;
+    view.reviewCodingVisible = true;
+    const panel = document.createElement('div');
+    const coding = document.createElement('section');
+    const handle = document.createElement('div');
+    const comments = document.createElement('div');
+    panel.append(coding, handle, comments);
+    Object.defineProperty(coding, 'clientHeight', { value: 300 });
+    Object.defineProperty(comments, 'clientHeight', { value: 300 });
+    view['reviewPanelScrollContent'] = { nativeElement: comments };
+    handle.addEventListener('pointerdown', (event) => view.startReviewPanelResize(event, 'height'));
+    try {
+      pointer(handle, 'pointerdown', { clientY: 400 });
+      pointer(window, 'pointermove', { clientY: 460 });
+      expect(view.reviewCodingShare).toBe(60);
+      pointer(window, 'pointermove', { clientY: 100 });
+      expect(view.reviewCodingShare).toBe(30);
+      view.toggleReviewCoding();
+      pointer(window, 'pointermove', { clientY: 600 });
+      expect(view.reviewCodingShare).toBe(30);
+      expect(view.reviewPanelWidth).toBe(360);
     } finally {
       view.ngOnDestroy();
     }
