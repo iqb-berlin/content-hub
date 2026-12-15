@@ -3817,6 +3817,12 @@ describe('UnitViewComponent', () => {
     codingFilter.dispatchEvent(new Event('input'));
     fixture.detectChanges();
 
+    const splitter = fixture.nativeElement.querySelector('.coding-resize-handle') as HTMLElement;
+    for (const key of ['End', 'ArrowDown', 'ArrowUp']) {
+      splitter.dispatchEvent(new KeyboardEvent('keydown', { key }));
+    }
+    expect(component.reviewCodingShare).toBe(65);
+
     const pagingModes = Array.from(
       fixture.nativeElement.querySelectorAll(
         'select[aria-label="Seitendarstellung der Aufgabe"] option',
@@ -3867,6 +3873,10 @@ describe('UnitViewComponent', () => {
     fixture.detectChanges();
     expect(component.codingFilterText).toBe('');
     expect(component.showAllCodingVariables).toBe(false);
+    expect(component.reviewCodingShare).toBe(65);
+    expect(
+      fixture.nativeElement.querySelector('.coding-resize-handle')?.getAttribute('aria-valuenow'),
+    ).toBe('65');
     expect(api.getViewUnit).toHaveBeenLastCalledWith('ap-1', 'u2');
     expect(fixture.nativeElement.querySelector('h1').textContent).toContain('Aufgabe 2');
     (fixture.nativeElement.querySelectorAll('.panel-tabs .tab')[0] as HTMLButtonElement).click();
@@ -3951,6 +3961,34 @@ describe('Review panel interactions', () => {
       pointer(window, 'pointermove', { clientX: 600 });
       expect(view.reviewPanelWidth).toBe(initialWidth + 70);
       expect(release).toHaveBeenCalledWith(1);
+    } finally {
+      view.ngOnDestroy();
+    }
+  });
+
+  it('resizes coding without changing the panel width and stops when coding is hidden', () => {
+    const view = component();
+    view.showCodingScheme = true;
+    view.reviewCodingVisible = true;
+    const panel = document.createElement('div');
+    const coding = document.createElement('section');
+    const handle = document.createElement('div');
+    const comments = document.createElement('div');
+    panel.append(coding, handle, comments);
+    Object.defineProperty(coding, 'clientHeight', { value: 300 });
+    Object.defineProperty(comments, 'clientHeight', { value: 300 });
+    view['reviewPanelScrollContent'] = { nativeElement: comments };
+    handle.addEventListener('pointerdown', (event) => view.startReviewPanelResize(event, 'height'));
+    try {
+      pointer(handle, 'pointerdown', { clientY: 400 });
+      pointer(window, 'pointermove', { clientY: 460 });
+      expect(view.reviewCodingShare).toBe(60);
+      pointer(window, 'pointermove', { clientY: 100 });
+      expect(view.reviewCodingShare).toBe(30);
+      view.toggleReviewCoding();
+      pointer(window, 'pointermove', { clientY: 600 });
+      expect(view.reviewCodingShare).toBe(30);
+      expect(view.reviewPanelWidth).toBe(360);
     } finally {
       view.ngOnDestroy();
     }

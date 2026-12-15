@@ -41,7 +41,10 @@ import { PendingPersonalSessionStorageService } from '../../core/services/pendin
 import { usesLegacyAspectDropListIds } from '../../core/services/voud-drop-lists';
 import { PlayerTargetLocation, VoudService } from '../../core/services/voud.service';
 import { ReviewNavigationResolver } from './review-navigation';
-import { ReviewPlayerPreviewDirective } from './review-player-preview.directive';
+import {
+  MIN_REVIEW_PLAYER_SCALE,
+  ReviewPlayerPreviewDirective,
+} from './review-player-preview.directive';
 import {
   CodingVariableLike,
   mergePlayerSolutionIntoDataParts,
@@ -133,13 +136,23 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
               }}
             </button>
             <button
-              class="btn btn-outline btn-sm btn-state"
+              type="button"
+              class="btn btn-outline btn-sm btn-state fill-review-height"
+              [attr.aria-pressed]="fillReviewHeight"
+              title="Nutzt die volle Höhe der Vorschau. Die Darstellung der Aufgabe kann sich dadurch ändern."
+              (click)="toggleReviewHeight()"
+            >
+              Höhe ausfüllen
+            </button>
+            <button
+              class="btn btn-outline btn-sm btn-state review-panel-toggle"
               type="button"
               (click)="toggleReviewPanel()"
               [attr.aria-expanded]="!reviewPanelCollapsed"
               aria-controls="unit-additional-data"
             >
-              {{ reviewPanelCollapsed ? 'Reviewbereich einblenden' : 'Reviewbereich ausblenden' }}
+              <span [class.inactive]="reviewPanelCollapsed">Reviewbereich ausblenden</span>
+              <span [class.inactive]="!reviewPanelCollapsed">Reviewbereich einblenden</span>
             </button>
           }
           <select
@@ -187,7 +200,10 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
           (reviewMode && !reviewPanelCollapsed) || (panelVisible && resolvedPanelMode === 'split')
         "
         [class.review-mode]="reviewMode"
+        [class.fill-height]="reviewMode && fillReviewHeight"
         [style.--review-panel-width.px]="reviewPanelWidth"
+        [style.--review-min-scale]="minReviewPlayerScale"
+        [style.--review-coding-share]="reviewCodingShare"
       >
         <div class="player-area" [class.print-mode]="printMode !== 'off'">
           <div
@@ -288,7 +304,11 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
 
       <ng-template #panelContent>
         @if (reviewMode && showCodingScheme) {
-          <section class="review-coding-panel" aria-label="Kodierung">
+          <section
+            class="review-coding-panel"
+            [class.expanded]="reviewCodingVisible"
+            aria-label="Kodierung"
+          >
             <button
               class="btn btn-outline btn-sm btn-state"
               type="button"
@@ -324,6 +344,24 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
               </div>
             }
           </section>
+          @if (reviewCodingVisible) {
+            <div
+              class="coding-resize-handle"
+              role="separator"
+              tabindex="0"
+              aria-orientation="horizontal"
+              aria-label="Höhe der Kodierung ändern"
+              aria-controls="review-coding-content"
+              [attr.aria-valuemin]="minCodingShare"
+              [attr.aria-valuemax]="maxCodingShare"
+              [attr.aria-valuenow]="reviewCodingShare"
+              [attr.aria-valuetext]="reviewCodingShare + ' % für die Kodierung'"
+              title="Ziehen oder mit ↑ und ↓ verschieben. Doppelklick für gleiche Höhe."
+              (pointerdown)="startReviewPanelResize($event, 'height')"
+              (keydown)="resizeReviewCodingWithKeyboard($event)"
+              (dblclick)="reviewCodingShare = 50"
+            ></div>
+          }
         }
         <div class="panel-tabs" role="group" aria-label="Zusatzdaten">
           @if (reviewMode) {
@@ -837,29 +875,32 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
       .review-coding-panel {
         display: flex;
         flex-direction: column;
-        flex: 0 1 auto;
+        flex: none;
         min-height: 0;
-        max-height: 50%;
-        margin-bottom: 16px;
-        padding-bottom: 16px;
-        border-bottom: 1px solid var(--color-border);
+        margin-bottom: 12px;
+      }
+      .review-coding-panel.expanded {
+        flex: var(--review-coding-share) 1 0;
+        margin-bottom: 0;
+        overflow-y: auto;
       }
       .review-coding-panel > button {
         flex: none;
         align-self: flex-start;
       }
       .review-coding-body {
-        min-height: 0;
-        margin-top: 12px;
+        flex: 1;
+        min-height: 48px;
+        margin-top: 8px;
         overflow-y: auto;
         scrollbar-gutter: stable;
       }
-      .review-coding-panel + .panel-tabs {
+      .review-coding-panel ~ .panel-tabs {
         margin-top: 0;
       }
       .review-mode .meta-panel.split .panel-content {
-        flex: 1;
-        min-height: min(180px, 50%);
+        flex: calc(100 - var(--review-coding-share)) 1 0;
+        min-height: 0;
         overflow-y: auto;
       }
       .review-mode .player-container.print-mode:not(.review-player-preview) {
@@ -1153,29 +1194,8 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
       }
 
       @media (max-width: 1100px) {
-        .unit-layout.with-panel,
-        .unit-layout.review-mode.with-panel {
+        .unit-layout.with-panel {
           grid-template-columns: minmax(0, 1fr);
-        }
-        .review-mode .meta-panel.split {
-          position: static;
-          display: block;
-          height: auto;
-          max-height: none;
-          overflow: visible;
-        }
-        .review-mode .meta-panel.split .panel-content {
-          min-height: 0;
-          max-height: none;
-        }
-        .review-coding-panel {
-          max-height: none;
-        }
-        .review-coding-body {
-          max-height: 45dvh;
-        }
-        .panel-resize-handle {
-          display: none;
         }
         .panel-mode-select {
           opacity: 0.7;
@@ -1241,6 +1261,7 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
   activeTab: 'comments' | 'transcripts' | 'metadata' | 'coding' | 'richtext' = 'metadata';
   isNarrowLayout = false;
   reviewPanelCollapsed = false;
+  fillReviewHeight = false;
   reviewCodingVisible = false;
   readonly solutionReference = 'Siehe Musterlösung';
   private activeReviewCoding?: ReviewCodingAsText;
@@ -1250,6 +1271,10 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
   get activeReviewCodingId(): string {
     return this.activeReviewCoding?.id || '';
   }
+  readonly minReviewPlayerScale = MIN_REVIEW_PLAYER_SCALE;
+  readonly minCodingShare = 30;
+  readonly maxCodingShare = 70;
+  reviewCodingShare = 50;
   reviewPanelWidth = 360;
 
   // Feature config
@@ -1445,8 +1470,7 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
   private commentItemsRequest: Subscription | null = null;
   private commentItemsLoadToken = 0;
   private unitAbortController: AbortController | null = null;
-  private panelResizeStartX = 0;
-  private panelResizeStartWidth = 0;
+  private applyPanelResize?: (event: PointerEvent) => void;
   private panelResizePointerId: number | null = null;
   private panelResizeHandle: HTMLElement | null = null;
 
@@ -1458,9 +1482,7 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
       this.stopReviewPanelResize();
       return;
     }
-    this.reviewPanelWidth = this.clampReviewPanelWidth(
-      this.panelResizeStartWidth + this.panelResizeStartX - event.clientX,
-    );
+    this.applyPanelResize?.(event);
     this.changeDetector.markForCheck();
   };
   private panelResizeEndHandler = (event: PointerEvent) => {
@@ -2134,6 +2156,10 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
     this.panelVisible = !this.panelVisible;
   }
 
+  toggleReviewHeight() {
+    this.fillReviewHeight = !this.fillReviewHeight;
+  }
+
   toggleReviewPanel() {
     this.stopReviewPanelResize();
     this.reviewPanelCollapsed = !this.reviewPanelCollapsed;
@@ -2149,6 +2175,7 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
   toggleReviewCoding() {
     if (!this.showCodingScheme) return;
     this.reviewCodingVisible = !this.reviewCodingVisible;
+    this.stopReviewPanelResize();
     if (this.reviewCodingVisible) {
       this.keepReviewCommentEditorVisible();
       this.revealReviewCoding();
@@ -2322,17 +2349,33 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
     );
   }
 
-  startReviewPanelResize(event: PointerEvent) {
-    if (!this.reviewMode || this.isNarrowLayout || event.button !== 0 || event.isPrimary === false)
-      return;
-    event.preventDefault();
-    this.stopReviewPanelResize();
+  startReviewPanelResize(event: PointerEvent, axis: 'width' | 'height' = 'width') {
+    if (!this.reviewMode || event.button !== 0 || event.isPrimary === false) return;
     const handle = event.currentTarget as HTMLElement;
-    handle.focus();
+    this.stopReviewPanelResize();
+    if (axis === 'height') {
+      // Only the two scrollable areas share the space left by the tabs and handle.
+      const coding = handle.previousElementSibling;
+      const comments = this.reviewPanelScrollContent?.nativeElement;
+      if (!coding || !comments) return;
+      const available = coding.clientHeight + comments.clientHeight;
+      if (!available) return;
+      const start = this.reviewCodingShare;
+      const startY = event.clientY;
+      this.applyPanelResize = (move) => {
+        this.setCodingShare(start + ((move.clientY - startY) * 100) / available);
+      };
+    } else {
+      const start = this.displayedPanelWidth(handle);
+      const startX = event.clientX;
+      this.applyPanelResize = (move) => {
+        this.reviewPanelWidth = this.clampReviewPanelWidth(start + startX - move.clientX);
+      };
+    }
+    event.preventDefault();
+    handle.focus({ preventScroll: true });
     this.panelResizePointerId = event.pointerId;
     this.panelResizeHandle = handle;
-    this.panelResizeStartX = event.clientX;
-    this.panelResizeStartWidth = this.reviewPanelWidth;
     handle.addEventListener('lostpointercapture', this.panelResizeEndHandler);
     handle.setPointerCapture?.(event.pointerId);
     window.addEventListener('pointermove', this.panelResizeMoveHandler, true);
@@ -2345,7 +2388,43 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
     const delta = event.key === 'ArrowLeft' ? 24 : -24;
-    this.reviewPanelWidth = this.clampReviewPanelWidth(this.reviewPanelWidth + delta);
+    const width = this.displayedPanelWidth(event.currentTarget as HTMLElement);
+    this.reviewPanelWidth = this.clampReviewPanelWidth(width + delta);
+  }
+
+  private displayedPanelWidth(handle: HTMLElement): number {
+    // The grid may cap the requested width to preserve the player scale.
+    return handle.parentElement?.offsetWidth || this.reviewPanelWidth;
+  }
+
+  resizeReviewCodingWithKeyboard(event: KeyboardEvent) {
+    switch (event.key) {
+      case 'ArrowUp':
+        this.setCodingShare(this.reviewCodingShare - 5);
+        break;
+      case 'ArrowDown':
+        this.setCodingShare(this.reviewCodingShare + 5);
+        break;
+      case 'Home':
+        this.setCodingShare(this.minCodingShare);
+        break;
+      case 'End':
+        this.setCodingShare(this.maxCodingShare);
+        break;
+      case 'Enter':
+        this.setCodingShare(50);
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+  }
+
+  private setCodingShare(share: number) {
+    this.reviewCodingShare = Math.max(
+      this.minCodingShare,
+      Math.min(this.maxCodingShare, Math.round(share)),
+    );
   }
 
   closeOverlayPanel() {
@@ -2649,7 +2728,6 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
   private onWindowResize() {
     this.stopReviewPanelResize();
     this.isNarrowLayout = window.innerWidth <= 1100;
-    this.reviewPanelWidth = this.clampReviewPanelWidth(this.reviewPanelWidth);
   }
 
   private isAudioVideoCodingVariable(coding: CodingAsText): boolean {
@@ -2670,8 +2748,7 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   private clampReviewPanelWidth(width: number): number {
-    const maxWidth = Math.min(720, Math.max(320, window.innerWidth * 0.6));
-    return Math.round(Math.min(maxWidth, Math.max(320, width)));
+    return Math.round(Math.min(720, Math.max(320, width)));
   }
 
   private stopReviewPanelResize() {
@@ -2679,6 +2756,7 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
     const pointerId = this.panelResizePointerId;
     this.panelResizePointerId = null;
     this.panelResizeHandle = null;
+    this.applyPanelResize = undefined;
     window.removeEventListener('pointermove', this.panelResizeMoveHandler, true);
     window.removeEventListener('pointerup', this.panelResizeEndHandler, true);
     window.removeEventListener('pointercancel', this.panelResizeEndHandler, true);
