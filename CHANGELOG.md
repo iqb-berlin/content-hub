@@ -4,6 +4,50 @@ All notable changes to Content Hub are documented in this file. Releases use
 [Semantic Versioning](https://semver.org/); release candidates add an
 `-rc.N` suffix without changing the canonical version in `VERSION`.
 
+## [0.9.0] - 2026-12-15
+
+### Changes
+
+- Let review managers choose full, compact or hidden coding information for
+  all booklets in a package. Compact mode groups instructions and shows scoring
+  criteria. Model answers remain available in all three modes. Refs #310.
+- Use the available width and height in booklet review. Reviewers can fill the
+  preview height and resize the coding and comment areas with the keyboard,
+  mouse or touch. The split persists across tasks in the same booklet. Refs #311.
+- Switch between password-protected packages from the package overview.
+  Cancelling or entering invalid credentials preserves the current session.
+  Check for unsent comments and pending Item Explorer edits before switching
+  packages across tabs. Refs #217.
+- Show the booklet name first and the ID below it when they differ. Refs #291.
+- Keep long tasks scrollable in both review print views. Refs #304.
+- Guide managers to save the access mode and validity period before adding
+  or importing package credentials. Refs #305.
+- Show XLSX as the fixed format for all visible review comments. Reviewers
+  can choose CSV or XLSX when exporting their own comments. Refs #306.
+- Update cross-spawn from 7.0.6 to 7.1.2 in both npm lockfiles.
+
+### Breaking changes
+
+- None.
+
+### Configuration
+
+- No new environment settings are required. The optional package setting
+  `reviewCodingMode` defaults to `FULL` for existing and new packages.
+  See [review coding and model answers](docs/review-solutions.md).
+
+### Database migrations
+
+- Classification: `none`
+- The database schema is unchanged since 0.8.0. The coding display mode uses
+  the existing package configuration.
+
+### Rollback
+
+- Use the managed application rollback to `v0.8.0` with its verified image
+  digests. That version always shows full coding information in booklet review.
+- Keep the complete pre-update backup for a full state restore if required.
+
 ## [0.8.0] - 2026-11-23
 
 ### Changes
