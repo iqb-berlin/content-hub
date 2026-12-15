@@ -27,17 +27,21 @@ enthält. Fehlt die Angabe zum Kodiermodell, genügt dafür eine solche Anweisun
 Bei manuell bewerteten Sammelvariablen bleiben die Bezeichnungen auch ohne
 Kodiermodell und ohne Anweisung sichtbar.
 Eine Anweisung zu Code 0 bleibt auch bei automatischer Auswertung sichtbar.
-Bei Teilpunkten erscheinen die hinterlegten Punkte je Bewertungsstufe. Nur
-eine eigene Anweisung für diese Stufe ersetzt die zugehörigen Regeln.
-Bei einem gemeinsamen Hinweis bleiben die Regeln der einzelnen Stufen sichtbar.
+Bei Teilpunkten erscheinen die Punkte je Bewertungsstufe. Fehlt beim
+automatischen Restcode der Punktwert, zeigt die Ansicht die von der Auswertung
+vergebenen 0 Punkte. Bei manueller oder gemischter Kodierung kann eine eigene
+Anweisung für eine Stufe deren Regeln ersetzen. Bei einem gemeinsamen Hinweis
+bleiben die Regeln der einzelnen Stufen sichtbar.
 
 Identische Anweisungen erscheinen je Variable einmal. Steht derselbe Hinweis
 bei der Variable und bei allen Codes, erscheint er über den Codes. Teilen sich
 einzelne Codes eine Anweisung, verweisen die weiteren Codes auf den ersten.
 Ein zusätzlicher allgemeiner Hinweis bleibt erhalten. Der Vergleich berücksichtigt
-Hoch- und Tiefstellungen sowie die Gliederung und Nummerierung von Listen.
-Schriftgröße und Fettschrift spielen dabei keine Rolle. So bleiben 10² und 102
-unterscheidbar, ebenso ein Eintrag „New York“ und zwei Einträge „New“ und „York“.
+Hoch- und Tiefstellungen, Formeln, Absatz- und Zeilenumbrüche sowie die
+Gliederung und Nummerierung von Listen. Schriftgröße und Fettschrift spielen
+dabei keine Rolle. So bleiben 10² und 102 unterscheidbar, ebenso ein Eintrag
+„New York“ und zwei Einträge „New“ und „York“. Fehlt bei einer IQB-Formel
+der sichtbare Inhalt, erscheint der hinterlegte LaTeX-Ausdruck als Text.
 
 **Siehe Musterlösung** erscheint erst, wenn der Player bereit ist und die Lösung
 für die jeweilige Variable in der aktuellen Ansicht darstellen kann. Die Suche
@@ -46,6 +50,12 @@ Formatierungen und geschützte Leerzeichen hinweg. Ausgeblendete Antworten
 liefern keine Treffer.
 Fehlen für eine richtige Antwort eine eigene Anweisung und eine darstellbare
 Lösung, erscheinen die verfügbaren Regeln mit allen Antwortalternativen.
+Unsichtbare Zeichen allein gelten als leere Anweisung. Bei rein automatischer
+Kodierung bleiben die Regeln auch dann sichtbar, wenn zu einer mehrdeutigen
+Lösung ein Hinweis hinterlegt ist. Leere Platzhalter für die manuelle Kodierung
+entfallen. Bei Listen steht dabei, ob die Bedingung für jeden Eintrag, für
+mindestens einen Eintrag, für eine bestimmte Position, die Anzahl oder die
+Summe der Einträge gilt.
 Ausdrückliche Ausnahmen bleiben neben diesen Regeln auch bei allgemeinen oder
 codespezifischen Hinweisen sichtbar. Gilt etwa der Bereich von −5 bis 5 mit
 Ausnahme der 0, erscheint auch die Ausschlussregel für 0.

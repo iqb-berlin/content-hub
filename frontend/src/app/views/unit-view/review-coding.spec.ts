@@ -4,6 +4,121 @@ import { CodingSchemeFactory } from '@iqb/responses';
 import { compactReviewCoding, reviewCodingText } from './review-coding';
 
 describe('compact review coding', () => {
+  it('keeps real fallback rules and removes only empty sets from a manual code', () => {
+    const [coding] = reviewCodingText([
+      {
+        id: 'A',
+        sourceType: 'BASE',
+        codeModel: 'MANUAL_ONLY',
+        codes: [
+          {
+            id: 1,
+            type: 'FULL_CREDIT',
+            ruleSets: [
+              { rules: [{ method: 'MATCH', parameters: [''] }] },
+              { rules: [{ method: 'MATCH', parameters: ['Mo', 'Montag'] }] },
+            ],
+          },
+        ],
+      },
+    ]);
+    const compact = compactReviewCoding(coding, false);
+    expect(compact.codes[0].ruleSetDescriptions).toEqual(["'Mo' oder 'Montag'"]);
+    expect(coding.codes[0].ruleSetDescriptions).toHaveLength(2);
+  });
+
+  it.each([
+    ['ANY', 'jeden Listeneintrag', [1, 0, 0]],
+    ['ANY_OPEN', 'mindestens einen Listeneintrag', [1, 1, 0]],
+    [1, '2. Listeneintrag', [1, 0, 0]],
+    ['LENGTH', 'Anzahl der Listeneinträge', [1, 1, 1]],
+    ['SUM', 'Summe der Listeneinträge', [0, 0, 0]],
+  ] as const)('describes the scope of %s once per rule set', (valueArrayPos, label, expected) => {
+    const variable: VariableCodingData = {
+      id: 'A',
+      sourceType: 'BASE',
+      codeModel: 'RULES_ONLY',
+      codes: [
+        {
+          id: 1,
+          type: 'FULL_CREDIT',
+          score: 1,
+          ruleSets: [
+            { valueArrayPos, rules: [{ method: 'NUMERIC_MATCH', parameters: ['2', '3'] }] },
+          ],
+        },
+        { id: 0, type: 'RESIDUAL_AUTO', score: 0 },
+      ],
+    };
+    const scores = [
+      [2, 3],
+      [2, 4],
+      [4, 4],
+    ].map(
+      (value) =>
+        CodingSchemeFactory.code([{ id: 'A', value, status: 'VALUE_CHANGED' }], [variable])[0]
+          .score,
+    );
+    expect(scores).toEqual(expected);
+    const [coding] = reviewCodingText([variable]);
+    const [criteria] = compactReviewCoding(coding, false).codes[0].ruleSetDescriptions;
+    expect(criteria.split(label)).toHaveLength(2);
+    expect(criteria).toMatch(/'2' oder .*'3'/);
+  });
+
+  it.each([
+    ['ANY', [1, 0, 1]],
+    ['ANY_OPEN', [0, 0, 1]],
+  ] as const)('explains how %s combines conditions on one member', (valueArrayPos, expected) => {
+    const variable: VariableCodingData = {
+      id: 'A',
+      sourceType: 'BASE',
+      codes: [
+        {
+          id: 1,
+          type: 'FULL_CREDIT',
+          score: 1,
+          ruleSets: [
+            {
+              valueArrayPos,
+              ruleOperatorAnd: false,
+              rules: [
+                { method: 'NUMERIC_MIN', parameters: ['2'] },
+                { method: 'NUMERIC_MAX', parameters: ['4'] },
+              ],
+            },
+          ],
+        },
+        { id: 0, type: 'RESIDUAL_AUTO', score: 0 },
+      ],
+    };
+    expect(
+      [[1], [1, 5], [2, 3]].map(
+        (value) =>
+          CodingSchemeFactory.code([{ id: 'A', value, status: 'VALUE_CHANGED' }], [variable])[0]
+            .score,
+      ),
+    ).toEqual(expected);
+    const [coding] = reviewCodingText([variable]);
+    const [criteria] = compactReviewCoding(coding, false).codes[0].ruleSetDescriptions;
+    expect(criteria).toContain(' UND ');
+    expect(criteria.includes(' ODER ')).toBe(valueArrayPos === 'ANY');
+  });
+
+  it('keeps a formula-only instruction searchable and preserves a literal comparison', () => {
+    const [coding] = reviewCodingText([
+      {
+        id: 'A',
+        sourceType: 'BASE',
+        manualInstruction: '<span class="iqb-math-formula" data-latex="x &lt; 2"></span>',
+        codes: [{ id: 0, manualInstruction: '<p><a>\u200b</a></p>' }],
+      },
+    ]);
+    expect(coding.instructionSearchText).toBe('x < 2');
+    expect(coding.manualInstructionText).toContain('>x &lt; 2</span>');
+    expect(coding.codes[0].hasManualInstruction).toBe(false);
+  });
+
   it('keeps duplicate instructions with the code and preserves supplementary text and rich content', () => {
     const [coding] = reviewCodingText([
       {

@@ -1887,6 +1887,166 @@ describe('UnitViewComponent', () => {
       return { panel, solution, message, fixture };
     }
 
+    describe('review regressions for #310', () => {
+      const match = (parameters: string[]) => ({
+        rules: [{ method: 'MATCH' as const, parameters }],
+      });
+
+      it.each([
+        ['MANUAL_AND_RULES', '<p>\u200B</p>'],
+        ['MANUAL_AND_RULES', '<p>\u2060</p>'],
+        ['RULES_ONLY', 'Schreibweise beachten.'],
+      ] as const)(
+        'keeps both accepted answers with %s and a non-applicable note (%s)',
+        async (codeModel, manualInstruction) => {
+          const variable: VariableCodingData = {
+            id: 'FIRST',
+            sourceType: 'BASE',
+            codeModel,
+            codes: [
+              {
+                id: 1,
+                type: 'FULL_CREDIT',
+                score: 1,
+                manualInstruction,
+                ruleSets: [match(['Mo', 'Montag'])],
+              },
+              { id: 0, type: 'RESIDUAL_AUTO', score: 0, manualInstruction: 'Andere ablehnen.' },
+            ],
+          };
+          const scores = ['Mo', 'Montag', 'Di'].map(
+            (value) =>
+              CodingSchemeFactory.code(
+                [{ id: variable.id, value, status: 'VALUE_CHANGED' }],
+                [variable],
+              )[0].score,
+          );
+          expect(scores).toEqual([1, 1, 0]);
+          const { panel } = await renderCoding(variable);
+          expect(panel.textContent).not.toContain('Siehe Musterlösung');
+          expect(panel.textContent).toContain('Andere ablehnen.');
+          expect(panel.textContent).toMatch(/\bMo\b/);
+          expect(panel.textContent).toContain('Montag');
+        },
+      );
+
+      it.each([
+        ['<p>New York</p>', '<p>New</p><p>York</p>'],
+        ['<p>New York</p>', '<p>New<br>York</p>'],
+        ['<p>15</p>', '1<div>5</div>'],
+        [
+          '<p>Wert <span class="iqb-math-formula" data-latex="x"></span></p>',
+          '<p>Wert <span class="iqb-math-formula" data-latex="y"></span></p>',
+        ],
+      ])('keeps distinct criteria assigned to their own codes (%s, %s)', async (yes, no) => {
+        const { panel } = await renderCoding({
+          codeModel: 'MANUAL_ONLY',
+          codes: [
+            { id: 1, type: 'FULL_CREDIT', manualInstruction: yes },
+            { id: 0, type: 'NO_CREDIT', manualInstruction: no },
+          ],
+        });
+        expect(panel.querySelectorAll('.code-instruction')).toHaveLength(2);
+        expect(panel.textContent).not.toContain('Siehe Anweisung');
+        if (yes.includes('data-latex')) {
+          const instructions = panel.querySelectorAll('.code-instruction');
+          expect(instructions[0].textContent).toContain('x');
+          expect(instructions[1].textContent).toContain('y');
+        }
+      });
+
+      it('does not present an empty MATCH placeholder as a manual rejection criterion', async () => {
+        const { panel } = await renderCoding({
+          codeModel: 'MANUAL_ONLY',
+          codes: [
+            {
+              id: 1,
+              type: 'FULL_CREDIT',
+              score: 1,
+              manualInstruction: 'Wort richtig geschrieben.',
+              ruleSets: [match([''])],
+            },
+            {
+              id: 0,
+              type: 'NO_CREDIT',
+              score: 0,
+              manualInstruction: 'Wort falsch geschrieben.',
+              ruleSets: [match([''])],
+            },
+          ],
+        });
+        expect(panel.textContent).toContain('Wort richtig geschrieben.');
+        expect(panel.textContent).toContain('Wort falsch geschrieben.');
+        expect(panel.textContent).not.toContain('FALSCHE PARAMETERZAHL/TYPFEHLER');
+      });
+
+      it('distinguishes all members from a single matching member in alternative rules', async () => {
+        const variable = (id: string, all: boolean): VariableCodingData => ({
+          id,
+          sourceType: 'BASE',
+          codeModel: 'RULES_ONLY',
+          codes: [
+            {
+              id: 1,
+              type: 'FULL_CREDIT',
+              score: 1,
+              ruleSets: [
+                {
+                  ...(all ? { valueArrayPos: 'ANY' as const } : {}),
+                  rules: [{ method: 'MATCH_REGEX', parameters: ['^rot$', '^grün$'] }],
+                },
+              ],
+            },
+            { id: 0, type: 'RESIDUAL_AUTO', score: 0 },
+          ],
+        });
+        const variableCodings = [variable('FIRST', false), variable('SECOND', true)];
+        const coded = CodingSchemeFactory.code(
+          variableCodings.map(({ id }) => ({
+            id,
+            value: ['rot', 'blau'],
+            status: 'VALUE_CHANGED' as const,
+          })),
+          variableCodings,
+        );
+        expect(coded.map(({ score }) => score)).toEqual([1, 0]);
+        const { fixture, component, message } = await playerFixture(twoPages, { variableCodings });
+        fixture.componentRef.setInput('featureConfigOverride', { reviewCodingMode: 'COMPACT' });
+        component.reviewCodingVisible = true;
+        await message({ type: 'vopReadyNotification' });
+        fixture.detectChanges();
+        await fixture.whenStable();
+        const rules = Array.from(
+          (fixture.nativeElement as HTMLElement).querySelectorAll('.coding-variable .coding-codes'),
+          (el) => el.textContent,
+        );
+        expect(rules).toHaveLength(2);
+        expect(rules[0]).not.toEqual(rules[1]);
+      });
+
+      it('includes the effective zero score of the automatic residual in partial credit', async () => {
+        const variable: VariableCodingData = {
+          id: 'FIRST',
+          sourceType: 'BASE',
+          codeModel: 'RULES_ONLY',
+          codes: [
+            { id: 2, type: 'FULL_CREDIT', score: 2, ruleSets: [match(['Hund'])] },
+            { id: 1, type: 'PARTIAL_CREDIT', score: 1, ruleSets: [match(['Tier'])] },
+            { id: 0, type: 'RESIDUAL_AUTO' },
+          ],
+        };
+        const result = CodingSchemeFactory.code(
+          [{ id: variable.id, value: 'Baum', status: 'VALUE_CHANGED' }],
+          [variable],
+        )[0];
+        expect(result).toMatchObject({ code: 0, score: 0, status: 'CODING_COMPLETE' });
+        const { panel } = await renderCoding(variable);
+        expect(Array.from(panel.querySelectorAll('.coding-score'), (el) => el.textContent)).toEqual(
+          ['(2 Punkte)', '(1 Punkt)', '(0 Punkte)'],
+        );
+      });
+    });
+
     describe('answer alternatives and shared instructions', () => {
       const correct: NonNullable<VariableCodingData['codes']>[number] = {
         id: 1,
