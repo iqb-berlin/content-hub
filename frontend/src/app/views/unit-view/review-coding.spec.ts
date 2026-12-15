@@ -36,6 +36,65 @@ describe('compact review coding', () => {
     expect(compactReviewCoding(illustrated, false).manualInstructionText).toContain('a.png');
   });
 
+  it.each([
+    ['H2O', false],
+    ['H<sup>2</sup>O', false],
+    ['HO<sub>2</sub>', false],
+    ['<b>H<sub>2</sub>O</b>', true],
+  ] as const)(
+    'compares the markup and position of subscripts with %s',
+    (instruction, duplicate) => {
+      const general = '<p>H<sub>2</sub>O</p>';
+      const [coding] = reviewCodingText([
+        {
+          id: 'A',
+          sourceType: 'BASE',
+          manualInstruction: general,
+          codes: [{ id: 1, manualInstruction: instruction }],
+        },
+      ]);
+      const compact = compactReviewCoding(coding, false);
+      expect(compact.manualInstructionText).toBe(duplicate ? undefined : general);
+      expect(compact.codes[0].manualInstructionText).toBe(instruction);
+    },
+  );
+
+  it('keeps labels alongside a general instruction even without an explicit code model', () => {
+    const [coding] = reviewCodingText([
+      {
+        id: 'A',
+        sourceType: 'BASE',
+        manualInstruction: 'Beide Aspekte erforderlich.',
+        codes: [
+          { id: 1, type: 'FULL_CREDIT' },
+          { id: 0, type: 'NO_CREDIT' },
+        ],
+      },
+    ]);
+    expect(compactReviewCoding(coding, false).codes.map((code) => code.label)).toEqual([
+      'richtig',
+      'falsch',
+    ]);
+  });
+
+  it('keeps label-only manual criteria in mixed coding alongside a player solution', () => {
+    const [coding] = reviewCodingText([
+      {
+        id: 'A',
+        sourceType: 'BASE',
+        codeModel: 'MANUAL_AND_RULES',
+        codes: [
+          { id: 1, type: 'FULL_CREDIT', ruleSets: [{ rules: [{ method: 'IS_TRUE' }] }] },
+          { id: 0, type: 'NO_CREDIT', label: 'Begründung fehlt' },
+        ],
+      },
+    ]);
+    const compact = compactReviewCoding(coding, true);
+    expect(compact.showSolution).toBe(true);
+    expect(compact.codes.map((code) => code.label)).toEqual(['richtig', 'falsch']);
+    expect(compact.codes[1].description).toBe('Begründung fehlt');
+  });
+
   it('shows all partial-credit criteria even if the player can display the full answer', () => {
     const [coding] = reviewCodingText([
       {
@@ -80,7 +139,7 @@ describe('compact review coding', () => {
       id: 'A',
       sourceType: 'BASE',
       codeModel: 'RULES_ONLY',
-      manualInstruction: '<p> &nbsp;<br></p>',
+      manualInstruction: '<p> &nbsp;<br><sup> </sup></p>',
       codes: [
         {
           id: 1,

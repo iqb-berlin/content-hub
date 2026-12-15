@@ -21,17 +21,20 @@ die Auswertung, der Item-Explorer und die Kommentarziele bleiben unverändert.
 ### Kompakte Ansicht
 
 Die Anzeige richtet sich nach der einzelnen Kodiervariable. Bei manueller oder
-gemischter Kodierung bleiben die Anweisungen aus Studio mit den zugehörigen
-Code-Bezeichnungen sichtbar. Stimmen allgemeiner Hinweis und Anweisung überein,
-steht der Text einmal beim Code. Eine Anweisung zu Code 0 bleibt auch bei
-automatischer Auswertung sichtbar. Bei Teilpunkten erscheinen die hinterlegten
-Punkte und die Anweisung oder Regel je Bewertungsstufe.
+gemischter Kodierung bleiben die Code-Bezeichnungen auch dann sichtbar, wenn
+Studio nur einen allgemeinen Hinweis enthält. Stimmen dieser Hinweis und eine
+Kodieranweisung überein, steht der Text einmal beim Code. Hoch- und tiefgestellte
+Zeichen bleiben beim Vergleich erhalten. So gelten 10² und 102 als unterschiedliche
+Anweisungen. Eine Anweisung zu Code 0 bleibt auch bei automatischer Auswertung
+sichtbar. Bei Teilpunkten erscheinen die hinterlegten Punkte und die Anweisung
+oder Regel je Bewertungsstufe.
 
-**Siehe Musterlösung** erscheint nur für Variablen, die der Player in der aktuellen
-Ansicht tatsächlich darstellen kann. Fehlen Anweisung und darstellbare Lösung,
-erscheinen die verfügbaren Regeln mit ihren Antwortalternativen. Ein Hinweis
-allein zu Code 0 verdeckt die Regeln für richtige Antworten nicht. Es gibt
-keinen Schalter zum Wechsel in die vollständige Ansicht.
+**Siehe Musterlösung** erscheint erst, wenn der Player bereit ist und die Lösung
+für die jeweilige Variable in der aktuellen Ansicht darstellen kann. Fehlen
+Anweisung und darstellbare Lösung, erscheinen die verfügbaren Regeln mit ihren
+Antwortalternativen. Ein Hinweis allein zu Code 0 verdeckt die Regeln für
+richtige Antworten auch dann nicht, wenn er zusätzlich als allgemeiner Hinweis
+hinterlegt ist. Es gibt keinen Schalter zum Wechsel in die vollständige Ansicht.
 
 ## Musterlösung im Aufgabenplayer
 

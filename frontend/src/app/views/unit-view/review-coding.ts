@@ -13,21 +13,26 @@ export type ReviewCodingAsText = Omit<CodingAsText, 'codes'> &
       Instruction & {
         description?: string;
         type?: CodeType;
-        rulesOnly?: boolean;
+        codeModel?: VariableCodingData['codeModel'];
       })[];
     showSolution?: boolean;
     showScores?: boolean;
   };
 
-// Compare rendered text once on import. Do not equate different images, links or tables
-// merely because their text is the same. Angular still sanitizes the displayed HTML.
+// Compare rendered text once on import. Keep meaningful markup and its position
+// in the text, but ignore surrounding presentation like <p> versus <b>.
 function instruction(html?: string): Instruction {
   if (typeof html !== 'string' || !html.trim()) return {};
   const fragment = DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true });
-  const rich = fragment.querySelector('img, audio, video, table, a, math, svg');
+  const richContent = 'img, audio, video, table, a, math, svg';
+  if (!fragment.textContent?.trim() && !fragment.querySelector(richContent)) return {};
+  const markup = Array.from(fragment.querySelectorAll(`${richContent}, sup, sub, del, s`), (el) => {
+    el.replaceWith('\uFFFC'); // Unicode object replacement character
+    return el.outerHTML;
+  });
   fragment.querySelectorAll('br, p, div, li').forEach((el) => el.after(' '));
-  const key = rich ? html.trim() : fragment.textContent?.replace(/\s+/g, ' ').trim();
-  return key ? { manualInstructionText: html, instructionKey: key } : {};
+  const text = fragment.textContent?.replace(/\s+/g, ' ').trim();
+  return { manualInstructionText: html, instructionKey: JSON.stringify([text, ...markup]) };
 }
 
 function ruleDescriptions(code: CodeData, descriptions: string[]): string[] {
@@ -83,7 +88,7 @@ export function reviewCodingText(variables: VariableCodingData[]): ReviewCodingA
           ...code,
           ...instruction(raw.manualInstruction),
           type: raw.type,
-          rulesOnly: variable.codeModel === 'RULES_ONLY',
+          codeModel: variable.codeModel,
           description: raw.label,
           ruleSetDescriptions: ruleDescriptions(raw, code.ruleSetDescriptions ?? []),
         };
@@ -101,23 +106,32 @@ export function compactReviewCoding(
   const showScores =
     coding.codes.some((code) => code.type === 'PARTIAL_CREDIT') ||
     new Set(coding.codes.map((code) => code.score).filter(Number.isFinite)).size > 2;
-  // A note for code 0 alone does not explain which answers are correct.
+  const candidates =
+    hasSolution && !showScores
+      ? coding.codes.filter((code) => code.codeModel !== 'RULES_ONLY' || code.id === '0')
+      : coding.codes;
+  const duplicate =
+    coding.instructionKey &&
+    candidates.some((code) => code.instructionKey === coding.instructionKey);
+  const manualInstructionText = duplicate ? undefined : coding.manualInstructionText;
+  // A note for code 0 alone does not explain the correct answers, even if repeated above.
   const needRules =
     !hasSolution &&
-    !coding.manualInstructionText &&
-    !coding.codes.some((code) => code.id !== '0' && code.manualInstructionText);
-  const codes = coding.codes.flatMap((code) => {
-    if (hasSolution && code.rulesOnly && !showScores && code.id !== '0') return [];
+    !manualInstructionText &&
+    !candidates.some((code) => code.id !== '0' && code.manualInstructionText);
+  const codes = candidates.flatMap((code) => {
     const rules =
       !code.manualInstructionText && (showScores || needRules) ? code.ruleSetDescriptions : [];
-    if (!showScores && !code.manualInstructionText && !rules.length) return [];
+    const manual = code.codeModel
+      ? code.codeModel !== 'RULES_ONLY'
+      : !!(coding.manualInstructionText || code.description);
+    const keepLabel = manual && (code.label || code.description);
+    if (!showScores && !keepLabel && !code.manualInstructionText && !rules.length) return [];
     return [{ ...code, ruleSetDescriptions: rules }];
   });
-  const duplicate =
-    coding.instructionKey && codes.some((code) => code.instructionKey === coding.instructionKey);
   return {
     ...coding,
-    manualInstructionText: duplicate ? undefined : coding.manualInstructionText,
+    manualInstructionText,
     showScores,
     showSolution: hasSolution,
     codes,

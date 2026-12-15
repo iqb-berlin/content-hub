@@ -1,3 +1,4 @@
+import type { VariableCodingData } from '@iqbspecs/coding-scheme';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, provideRouter } from '@angular/router';
@@ -1695,7 +1696,7 @@ describe('UnitViewComponent', () => {
   });
 
   it('decides per variable, retains code 0 and only filters on visible rules in compact review', async () => {
-    const { fixture, component } = await playerFixture(twoPages, {
+    const { fixture, component, message } = await playerFixture(twoPages, {
       variableCodings: [
         {
           id: 'internal',
@@ -1742,6 +1743,7 @@ describe('UnitViewComponent', () => {
         { id: 'empty', sourceType: 'BASE', codes: [{ id: 1, type: 'FULL_CREDIT', score: 1 }] },
       ],
     });
+    await message({ type: 'vopReadyNotification' });
     fixture.componentRef.setInput('featureConfigOverride', { reviewCodingMode: 'COMPACT' });
     component.reviewCodingVisible = true;
     fixture.detectChanges();
@@ -1858,6 +1860,122 @@ describe('UnitViewComponent', () => {
     );
     expect(fixture.nativeElement.querySelector('.review-coding-panel')).toBeNull();
     expect(component.solutionVisible).toBe(false);
+  });
+
+  describe('compact review coding (#310)', () => {
+    async function renderCoding(
+      variable: Omit<VariableCodingData, 'id' | 'sourceType'>,
+      mode: 'FULL' | 'COMPACT' = 'COMPACT',
+      ready = true,
+    ) {
+      const { fixture, component, message } = await playerFixture(twoPages, {
+        variableCodings: [{ id: 'FIRST', sourceType: 'BASE', ...variable }],
+      });
+      fixture.componentRef.setInput('featureConfigOverride', { reviewCodingMode: mode });
+      component.reviewCodingVisible = true;
+      if (ready) await message({ type: 'vopReadyNotification' });
+      fixture.detectChanges();
+      await fixture.whenStable();
+      const host = fixture.nativeElement as HTMLElement;
+      const panel = host.querySelector<HTMLElement>('[data-coding-id="FIRST"]')!;
+      const solution = Array.from(host.querySelectorAll('button')).find(
+        (button) => button.textContent?.trim() === 'Musterlösung anzeigen',
+      )!;
+      return { panel, solution, message };
+    }
+
+    it('keeps manual code labels when only a general instruction is provided', async () => {
+      const { panel } = await renderCoding({
+        codeModel: 'MANUAL_ONLY',
+        manualInstruction: 'Sinngemäße Antworten gelten.',
+        codes: [
+          { id: 1, score: 1, type: 'FULL_CREDIT', label: 'Beide Aspekte genannt' },
+          { id: 0, score: 0, type: 'NO_CREDIT', label: 'Mindestens ein Aspekt fehlt' },
+        ],
+      });
+      expect(panel.textContent).toContain('Sinngemäße Antworten gelten.');
+      expect(panel.textContent).toContain('Beide Aspekte genannt');
+      expect(panel.textContent).toContain('richtig');
+      expect(panel.textContent).toContain('falsch');
+      expect(panel.textContent).toContain('Mindestens ein Aspekt fehlt');
+    });
+
+    it.each([undefined, '<p>Sonstige Antworten ablehnen.</p>'])(
+      'keeps correct alternatives alongside a code 0 note (general instruction %s)',
+      async (manualInstruction) => {
+        const { panel } = await renderCoding({
+          codeModel: 'RULES_ONLY',
+          manualInstruction,
+          codes: [
+            {
+              id: 1,
+              type: 'FULL_CREDIT',
+              score: 1,
+              ruleSets: [{ rules: [{ method: 'MATCH', parameters: ['Mo', 'Montag'] }] }],
+            },
+            {
+              id: 0,
+              type: 'RESIDUAL_AUTO',
+              score: 0,
+              manualInstruction: 'Sonstige Antworten ablehnen.',
+            },
+          ],
+        });
+        expect(panel.textContent?.match(/Sonstige Antworten ablehnen/g)).toHaveLength(1);
+        expect(panel.textContent).toContain("'Mo'");
+        expect(panel.textContent).toContain("'Montag'");
+      },
+    );
+
+    it.each(['FULL', 'COMPACT'] as const)(
+      'distinguishes a power from a plain number in %s mode',
+      async (mode) => {
+        const { panel } = await renderCoding(
+          {
+            codeModel: 'MANUAL_ONLY',
+            manualInstruction: '<p>10<sup>2</sup></p>',
+            codes: [
+              { id: 1, score: 1, type: 'FULL_CREDIT', manualInstruction: '<p>100</p>' },
+              { id: 0, score: 0, type: 'NO_CREDIT', manualInstruction: '<p>102</p>' },
+            ],
+          },
+          mode,
+        );
+        expect(panel.textContent).toContain('102');
+        expect(panel.querySelector('sup')?.textContent).toEqual('2');
+      },
+    );
+
+    it.each([false, true])(
+      'only substitutes a solution reference when the player is ready (ready %s)',
+      async (ready) => {
+        const { panel, solution, message } = await renderCoding(
+          {
+            codeModel: 'RULES_ONLY',
+            codes: [
+              {
+                id: 1,
+                type: 'FULL_CREDIT',
+                score: 1,
+                ruleSets: [{ rules: [{ method: 'MATCH', parameters: ['Berlin'] }] }],
+              },
+              { id: 0, type: 'RESIDUAL_AUTO', score: 0 },
+            ],
+          },
+          'COMPACT',
+          ready,
+        );
+        expect(solution.disabled).toEqual(!ready);
+        if (!ready) {
+          expect(panel.textContent).toContain('Berlin');
+          expect(panel.textContent).not.toContain('Siehe Musterlösung');
+          await message({ type: 'vopReadyNotification' });
+        }
+        expect(solution.disabled).toBe(false);
+        expect(panel.textContent).toContain('Siehe Musterlösung');
+        expect(panel.textContent).not.toContain('Berlin');
+      },
+    );
   });
 
   it('keeps the coding tab available in the ordinary unit view', async () => {

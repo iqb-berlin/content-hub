@@ -120,13 +120,7 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
               class="btn btn-outline btn-sm btn-state"
               type="button"
               (click)="toggleSolution()"
-              [disabled]="
-                codingSchemeLoading ||
-                !definitionContent ||
-                !playerSessionId ||
-                solutionRequestPending ||
-                printMode !== 'off'
-              "
+              [disabled]="codingSchemeLoading || !interactivePlayerReady || solutionRequestPending"
               [attr.aria-pressed]="solutionVisible"
               [attr.aria-busy]="solutionRequestPending"
             >
@@ -1487,6 +1481,10 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
     return 'off';
   }
 
+  get interactivePlayerReady(): boolean {
+    return !!this.definitionContent && !!this.playerSessionId && this.printMode === 'off';
+  }
+
   get visibleUnitMetadata(): FilePreviewVomdData['unitProfiles'] {
     if (!this.reviewMode) return this.unitMetadata;
     return this.unitMetadata.filter((entry) => {
@@ -1528,7 +1526,7 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
       );
     }
     if (this.reviewCodingMode === 'COMPACT') {
-      const interactive = this.printMode === 'off';
+      const interactive = this.interactivePlayerReady;
       visibleCodings = visibleCodings.map((coding) =>
         compactReviewCoding(
           coding,
@@ -1869,13 +1867,7 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   toggleSolution() {
-    if (
-      !this.reviewMode ||
-      !this.playerSessionId ||
-      this.solutionRequestPending ||
-      this.printMode !== 'off'
-    )
-      return;
+    if (!this.reviewMode || !this.interactivePlayerReady || this.solutionRequestPending) return;
     if (this.showCodingScheme) {
       this.reviewCodingVisible = true;
       this.reviewPanelCollapsed = false;
