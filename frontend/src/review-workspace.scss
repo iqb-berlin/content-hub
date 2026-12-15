@@ -231,6 +231,16 @@ app-task-sequence.review-workspace-view {
     background: var(--color-surface);
     white-space: nowrap;
   }
+  // Reserve the wider label in both states so wrapping never resizes the player (#244).
+  .unit-actions .review-panel-toggle {
+    display: inline-grid;
+    > span {
+      grid-area: 1 / 1;
+    }
+    > .inactive {
+      visibility: hidden;
+    }
+  }
   .unit-actions .btn[aria-pressed='true'],
   .unit-actions .btn[aria-expanded='true'] {
     border-color: var(--color-border);

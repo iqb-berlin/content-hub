@@ -126,6 +126,34 @@ test('uses the available booklet workspace and optionally fills the preview heig
   }
 });
 
+test('keeps the player viewport stable when a long title leaves little room for actions', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1373, height: 920 });
+  await page.route(`**/api/view/ap/${apId}/units/${journeyUnitId}`, async (route) => {
+    const response = await route.fetch();
+    const unit = await response.json();
+    unit.name = 'Informationen aus mehreren unterschiedlichen Quellen entnehmen';
+    await route.fulfill({ response, json: unit });
+  });
+  await page.goto(baseUrl);
+  await expectPosition(page, 1);
+  const frame = page.locator('app-unit-view iframe');
+  const hide = page.getByRole('button', { name: 'Reviewbereich ausblenden' });
+  const show = page.getByRole('button', { name: 'Reviewbereich einblenden' });
+  const header = page.locator('.unit-header');
+  const initial = await measurePlayer(frame);
+  const headerHeight = (await header.boundingBox())!.height;
+  const toggleWidth = (await hide.boundingBox())!.width;
+  await hide.click();
+  await expect.poll(async () => (await measurePlayer(frame)).width).toBeGreaterThan(initial.width);
+  expect((await header.boundingBox())!.height).toBe(headerHeight);
+  expect((await show.boundingBox())!.width).toBe(toggleWidth);
+  expect((await measurePlayer(frame)).innerHeight).toBe(initial.innerHeight);
+  await show.click();
+  await expect.poll(() => measurePlayer(frame)).toEqual(initial);
+});
+
 test('scales the review player without changing its viewport or answers', async ({ page }) => {
   await page.setViewportSize({ width: 1150, height: 900 });
   await page.goto(baseUrl);

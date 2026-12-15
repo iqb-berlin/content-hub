@@ -157,13 +157,14 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
               Höhe ausfüllen
             </button>
             <button
-              class="btn btn-outline btn-sm btn-state"
+              class="btn btn-outline btn-sm btn-state review-panel-toggle"
               type="button"
               (click)="toggleReviewPanel()"
               [attr.aria-expanded]="!reviewPanelCollapsed"
               aria-controls="unit-additional-data"
             >
-              {{ reviewPanelCollapsed ? 'Reviewbereich einblenden' : 'Reviewbereich ausblenden' }}
+              <span [class.inactive]="reviewPanelCollapsed">Reviewbereich ausblenden</span>
+              <span [class.inactive]="!reviewPanelCollapsed">Reviewbereich einblenden</span>
             </button>
           }
           <select
