@@ -52,6 +52,11 @@ import { BuildVersion } from './core/models/api.models';
             }
           }
           <button class="btn-logout" (click)="logout()">Abmelden</button>
+        } @else if (auth.packageSessionExpired && hasPendingChanges) {
+          <span role="status">Paketanmeldung abgelaufen.</span>
+          <a routerLink="/" fragment="pakete" target="_blank" rel="noopener">
+            Im neuen Tab erneut beim Paket anmelden
+          </a>
         } @else {
           <a routerLink="/login">Mit Content-Hub-Konto anmelden</a>
         }
@@ -270,11 +275,19 @@ export class AppComponent implements OnInit, AfterViewChecked, OnDestroy {
     });
   }
 
-  ngAfterViewChecked() {
-    // Use the same route-level state as the guards, including hidden editors.
+  get hasPendingChanges(): boolean {
+    // Another tab cannot run the Explorer's save-before-leaving flow.
     const view = this.outlet?.isActivated ? this.outlet.component : null;
-    const pending = view && 'hasPendingComments' in view && view.hasPendingComments;
-    if (pending && this.auth.credentialApId && navigator.locks) {
+    return !!(
+      view &&
+      (('hasPendingComments' in view && view.hasPendingComments) ||
+        ('hasPendingPersonalChanges' in view && view.hasPendingPersonalChanges))
+    );
+  }
+
+  ngAfterViewChecked() {
+    this.auth.hasPendingPackageChanges = this.hasPendingChanges && this.auth.hasCredentialSession;
+    if (this.auth.hasPendingPackageChanges && navigator.locks) {
       this.releaseDraftLock ??= holdPackageDraftLock();
     } else if (this.releaseDraftLock) {
       this.releaseDraftLock();
@@ -283,6 +296,7 @@ export class AppComponent implements OnInit, AfterViewChecked, OnDestroy {
   }
 
   ngOnDestroy() {
+    this.auth.hasPendingPackageChanges = false;
     this.releaseDraftLock?.();
     window.removeEventListener(
       'ch-settings-updated',

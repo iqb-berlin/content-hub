@@ -38,6 +38,7 @@ type AuthChannelMessage =
 export class AuthService {
   private readonly API = '/api/auth';
   private readonly tokenKey = 'ch_token';
+  private readonly expiredOwnerKey = 'ch_expired_package_owner';
   private readonly OIDC_REDIRECT_KEY = 'oidc_redirect_url';
   private readonly OIDC_STATE_KEY = 'oidc_state';
   private readonly OIDC_CODE_VERIFIER_KEY = 'oidc_code_verifier';
@@ -52,6 +53,8 @@ export class AuthService {
   private oidcRefreshPromise: Promise<void> | null = null;
   private currentUserSubject = new BehaviorSubject<UserProfile | null>(null);
   private cachedSession?: { token: string | null; credential: Record<string, unknown> | null };
+  // Only this tab knows whether a redirect would destroy its active editor.
+  hasPendingPackageChanges = false;
   private readonly tokenStorageListener = (event: StorageEvent) => {
     if (event.key === this.tokenKey && event.newValue) {
       this.pendingPersonalSessionStorage.activateIdentityFromToken(event.newValue);
@@ -77,9 +80,9 @@ export class AuthService {
       return;
     }
 
-    if (this.hasCredentialSession) {
+    if (this.session.credential) {
       if (this.credentialSessionRemainingMs === 0) {
-        this.performLogout(false);
+        this.expireCredentialSession();
         return;
       }
       this.switchToCredentialSession();
@@ -132,7 +135,36 @@ export class AuthService {
   }
 
   get hasCredentialSession(): boolean {
-    return !!this.session.credential;
+    return (
+      !!this.session.credential ||
+      (!this.session.token && !!localStorage.getItem(this.expiredOwnerKey))
+    );
+  }
+
+  get packageSessionExpired(): boolean {
+    return this.hasCredentialSession && !this.isLoggedIn;
+  }
+
+  private credentialOwner(payload: Record<string, unknown> | null): string | null {
+    if (payload?.['type'] !== 'credential') return null;
+    const apId = payload['apId'] ?? payload['acpId'];
+    const sub = payload['sub'];
+    return typeof apId === 'string' && apId && typeof sub === 'string' && sub
+      ? JSON.stringify([apId, sub])
+      : null;
+  }
+
+  expireCredentialSession(): void {
+    const { credential } = this.session;
+    if (!credential) return;
+    // Keep only the draft owner's IDs until the next login. Removing the token
+    // still notifies other tabs, which must distinguish expiry from logout.
+    const owner = this.credentialOwner(credential);
+    if (owner) localStorage.setItem(this.expiredOwnerKey, owner);
+    this.clearOidcRefreshTimer();
+    this.clearStoredOidcSession();
+    localStorage.removeItem(this.AUTH_TYPE_KEY);
+    localStorage.removeItem(this.tokenKey);
   }
 
   get isLoggedIn(): boolean {
@@ -344,7 +376,17 @@ export class AuthService {
     return this.http
       .post<CredentialLoginResponse>(`${this.API}/credential-login`, { apId, username, password })
       .pipe(
-        switchMap((res) => (this.credentialApId ? allowPackageSwitch(res) : of(res))),
+        switchMap((res) => {
+          if (!this.hasCredentialSession) return of(res);
+          // A reviewer can renew their own expired login without first discarding drafts.
+          const owner =
+            this.credentialOwner(this.session.credential) ??
+            localStorage.getItem(this.expiredOwnerKey);
+          if (owner && owner === this.credentialOwner(this.getTokenPayload(res.accessToken))) {
+            return of(res);
+          }
+          return allowPackageSwitch(res);
+        }),
         tap((res) => {
           if (previous !== this.getToken()) {
             throw new PackageSwitchError(
@@ -412,6 +454,7 @@ export class AuthService {
 
   private performLogout(broadcast = true): void {
     this.clearOidcRefreshTimer();
+    localStorage.removeItem(this.expiredOwnerKey);
     localStorage.removeItem(this.tokenKey);
     localStorage.removeItem(this.ID_TOKEN_KEY);
     localStorage.removeItem(this.ACCESS_TOKEN_KEY);
@@ -637,6 +680,7 @@ export class AuthService {
 
   private storeApplicationToken(token: string): void {
     localStorage.setItem(this.tokenKey, token);
+    localStorage.removeItem(this.expiredOwnerKey);
     this.pendingPersonalSessionStorage.activateIdentityFromToken(token);
     this.broadcastAuthEvent({ type: 'app_session_updated' });
   }

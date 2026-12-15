@@ -2,7 +2,8 @@ import { NgTemplateOutlet } from '@angular/common';
 import {
   Component,
   OnInit,
-  AfterViewInit,
+  afterNextRender,
+  Injector,
   OnDestroy,
   ElementRef,
   HostListener,
@@ -470,11 +471,13 @@ import { renderMarkdownContent } from '../../core/utils/markdown.util';
     `,
   ],
 })
-export class LandingComponent implements OnInit, AfterViewInit, OnDestroy {
+export class LandingComponent implements OnInit, OnDestroy {
+  private landingRequest?: Subscription;
   private loginRequest?: Subscription;
   private expiryTimer?: ReturnType<typeof setTimeout>;
 
   ngOnDestroy() {
+    this.landingRequest?.unsubscribe();
     this.loginRequest?.unsubscribe();
     clearTimeout(this.expiryTimer);
   }
@@ -484,10 +487,6 @@ export class LandingComponent implements OnInit, AfterViewInit, OnDestroy {
 
   get credentialApId(): string | null {
     return this.authService.credentialApId;
-  }
-
-  ngAfterViewInit() {
-    if (this.router.url.endsWith('#pakete')) this.packages.nativeElement.focus();
   }
 
   openSwitch(ap: PublicAp) {
@@ -532,6 +531,7 @@ export class LandingComponent implements OnInit, AfterViewInit, OnDestroy {
     private api: ApiService,
     private authService: AuthService,
     private router: Router,
+    private injector: Injector,
   ) {}
 
   get isLoggedIn(): boolean {
@@ -554,7 +554,7 @@ export class LandingComponent implements OnInit, AfterViewInit, OnDestroy {
           )
         : this.api.getPublicAps();
 
-    forkJoin({
+    this.landingRequest = forkJoin({
       settings: this.api.getPublicSettings(),
       aps: apsRequest,
     }).subscribe(({ settings, aps }) => {
@@ -563,6 +563,13 @@ export class LandingComponent implements OnInit, AfterViewInit, OnDestroy {
       this.imprintHtml = renderMarkdownContent(settings.imprintHtml);
       this.privacyHtml = renderMarkdownContent(settings.privacyHtml);
       this.accessibilityHtml = renderMarkdownContent(settings.accessibilityHtml);
+      // The configurable introduction above the packages changes the scroll target.
+      if (this.router.url.endsWith('#pakete')) {
+        afterNextRender(
+          { write: () => this.packages.nativeElement.focus() },
+          { injector: this.injector },
+        );
+      }
     });
   }
 
@@ -574,7 +581,7 @@ export class LandingComponent implements OnInit, AfterViewInit, OnDestroy {
         this.switchDialog.nativeElement.close();
         this.switchTarget = null;
       }
-      this.authService.clearSession(false);
+      this.authService.expireCredentialSession();
       return;
     }
     // Recheck the current session when the timer fires, including after a package change.

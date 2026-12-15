@@ -66,6 +66,15 @@ function handleAuthError(
       return throwError(() => error);
     }
 
+    // A background poll must not log out other tabs or navigate away from drafts.
+    if (auth.hasCredentialSession && (requestToken || auth.hasPendingPackageChanges)) {
+      auth.expireCredentialSession();
+      if (!auth.hasPendingPackageChanges) {
+        void access.redirectToAccess('session_expired', { nextUrl, replaceUrl: true });
+      }
+      return throwError(() => error);
+    }
+
     const hadToken = !!requestToken;
     const canRetryOidcRequest =
       hadToken && auth.isOidcUser && !req.context.get(OIDC_REFRESH_RETRY_ATTEMPTED);

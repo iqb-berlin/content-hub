@@ -126,7 +126,7 @@ describe('AuthService', () => {
       expect(service.currentUser).toBeNull();
     });
 
-    it('discards an expired package login locally instead of restoring it', () => {
+    it('expires package access without treating pending edits as an explicit logout', () => {
       localStorage.setItem('ch_token', createJwt('a', 'credential', 'ap1', -1));
       localStorage.setItem('ch_auth_type', 'credential');
       service.initFromStorage();
@@ -134,9 +134,13 @@ describe('AuthService', () => {
       expect(service.getToken()).toBeNull();
       expect(localStorage.getItem('ch_auth_type')).toBeNull();
       expect(service.isLoggedIn).toBe(false);
+      expect(service.packageSessionExpired).toBe(true);
       expect(service.credentialApId).toBeNull();
       expect(httpClientMock.get).not.toHaveBeenCalled();
       expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
+      service.clearSession();
+      expect(service.hasCredentialSession).toBe(false);
+      expect(service.packageSessionExpired).toBe(false);
     });
 
     it('stops showing an active package at expiry without applying the OIDC refresh leeway', () => {
@@ -254,6 +258,27 @@ describe('AuthService', () => {
   });
 
   describe('credentialLogin', () => {
+    it('allows only the same package and reviewer to renew while another tab has drafts', async () => {
+      const request = vi.fn(async (_name, _options, commit) => commit(null));
+      vi.stubGlobal('navigator', { locks: { request } });
+      localStorage.setItem('ch_token', createJwt('a', 'credential', 'ap1', -1));
+      service.initFromStorage();
+      const login = (reviewer: string, apId: string) => {
+        httpClientMock.post.mockReturnValueOnce(
+          of({ accessToken: createJwt(reviewer, 'credential', apId) }),
+        );
+        return firstValueFrom(service.credentialLogin(apId, reviewer, 'correct'));
+      };
+      await expect(login('b', 'ap1')).rejects.toThrow('anderen Tab');
+      await expect(login('a', 'ap2')).rejects.toThrow('anderen Tab');
+      expect(service.getToken()).toBeNull();
+      await login('a', 'ap1');
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(service.credentialApId).toBe('ap1');
+      expect(service.packageSessionExpired).toBe(false);
+      expect(localStorage.getItem('ch_expired_package_owner')).toBeNull();
+    });
+
     it('keeps the active package on failure and changes it only after successful login', () => {
       vi.stubGlobal(
         'confirm',

@@ -463,6 +463,8 @@ export class ItemExplorerFacade implements OnDestroy {
   private authSessionSubscription: Subscription | null = null;
   private readonly authStorageListener = (event: StorageEvent) => {
     if (!event.key || event.key === 'ch_token') {
+      // Keep the editor and its current owner until a login or explicit logout.
+      if (this.authService.packageSessionExpired) return;
       this.syncItemCommentCountSession();
       this.syncPersonalItemDataSession();
       this.syncItemCollectionSession();

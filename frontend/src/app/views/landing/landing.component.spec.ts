@@ -28,7 +28,7 @@ function createComponent(options?: {
   };
   const authService = {
     credentialSessionRemainingMs: null as number | null,
-    clearSession: vi.fn(),
+    expireCredentialSession: vi.fn(),
     credentialLogin: vi.fn(),
     isAdmin: false,
     isLoggedIn: false,
@@ -36,13 +36,14 @@ function createComponent(options?: {
     ...(options?.auth || {}),
   };
   const router = {
+    url: '/',
     navigate: vi.fn().mockResolvedValue(true),
   };
 
   return {
     api,
     authService,
-    component: new LandingComponent(api as any, authService as any, router as any),
+    component: new LandingComponent(api as any, authService as any, router as any, {} as any),
   };
 }
 
@@ -60,11 +61,11 @@ describe('LandingComponent', () => {
     authService.credentialApId = 'b';
     authService.credentialSessionRemainingMs = 2000;
     vi.advanceTimersByTime(1000);
-    expect(authService.clearSession).not.toHaveBeenCalled();
+    expect(authService.expireCredentialSession).not.toHaveBeenCalled();
 
     authService.credentialSessionRemainingMs = 0;
     vi.advanceTimersByTime(2000);
-    expect(authService.clearSession).toHaveBeenCalledWith(false);
+    expect(authService.expireCredentialSession).toHaveBeenCalledOnce();
     component.ngOnDestroy();
   });
 
@@ -124,7 +125,7 @@ describe('LandingComponent', () => {
     component.ngOnDestroy();
     authService.credentialSessionRemainingMs = 0;
     vi.advanceTimersByTime(1000);
-    expect(authService.clearSession).not.toHaveBeenCalled();
+    expect(authService.expireCredentialSession).not.toHaveBeenCalled();
   });
 
   it('renders markdown and sanitizes legacy html content from public settings', () => {

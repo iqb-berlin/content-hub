@@ -319,6 +319,25 @@ describe('ItemExplorerFacade automatic comment refresh', () => {
     (component as any).syncItemCommentCountSession();
     expect(component.commentDrafts.hasChanges).toBe(false);
   });
+
+  it('keeps unsent text on expiry and same-owner renewal, then clears it for a different owner', () => {
+    const auth = (component as any).authService;
+    const token = auth.getToken();
+    const storageChange = () => (component as any).authStorageListener({ key: 'ch_token' });
+    component.commentDrafts.newComments.set('item', 'Noch offen');
+    auth.packageSessionExpired = true;
+    auth.getToken = () => null;
+    storageChange();
+    expect(component.commentDrafts.newComments.get('item')).toBe('Noch offen');
+    auth.packageSessionExpired = false;
+    auth.getToken = () => token;
+    storageChange();
+    expect(component.commentDrafts.newComments.get('item')).toBe('Noch offen');
+    auth.getToken = () => createJwt('other-reviewer');
+    storageChange();
+    expect(component.commentDrafts.hasChanges).toBe(false);
+  });
+
   it('refreshes counts and the selected thread every five seconds', () => {
     const token = component.comments.itemCommentRefreshToken;
     const sessionToken = component.comments.itemCommentSessionToken;

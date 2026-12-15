@@ -10,15 +10,15 @@ describe('AppComponent', () => {
   it('holds a single shared lock until the last draft is cleared or the view is left', async () => {
     const request = vi.fn((_name, _options, hold) => hold());
     vi.stubGlobal('navigator', { locks: { request } });
-    const auth = { credentialApId: null as string | null };
+    const auth = { hasCredentialSession: false };
     const component = new AppComponent(auth as any, {} as any, {} as any);
-    const view = { hasPendingComments: true };
+    const view = { hasPendingComments: true, hasPendingPersonalChanges: false };
     const outlet = { isActivated: true, component: view };
     Object.assign(component, { outlet });
     component.ngAfterViewChecked();
     expect(request).not.toHaveBeenCalled();
 
-    auth.credentialApId = 'a';
+    auth.hasCredentialSession = true;
     component.ngAfterViewChecked();
     component.ngAfterViewChecked();
     expect(request).toHaveBeenCalledOnce();
@@ -28,11 +28,16 @@ describe('AppComponent', () => {
       expect.any(Function),
     );
     view.hasPendingComments = false;
+    view.hasPendingPersonalChanges = true;
+    component.ngAfterViewChecked();
+    expect(request).toHaveBeenCalledOnce();
+    view.hasPendingPersonalChanges = false;
     component.ngAfterViewChecked();
     await expect(request.mock.results[0].value).resolves.toBeUndefined();
 
-    view.hasPendingComments = true;
+    view.hasPendingPersonalChanges = true;
     component.ngAfterViewChecked();
+    expect(request).toHaveBeenCalledTimes(2);
     outlet.isActivated = false;
     component.ngAfterViewChecked();
     await expect(request.mock.results[1].value).resolves.toBeUndefined();

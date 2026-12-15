@@ -351,15 +351,19 @@ async function loginToFirstPackage(page: Page) {
   return first;
 }
 
-test('package switch protects an unsent item explorer comment until discard is confirmed', async ({
-  page,
-}) => {
+async function openItemComment(page: Page) {
   await page.goto('/');
   await loginToFirstPackage(page);
   await page.getByRole('link', { name: /Item-Explorer/ }).click();
   await page.locator('tbody tr').first().click();
   await page.getByRole('button', { name: /Kommentare \(/ }).click();
-  const editor = page.getByPlaceholder('Kommentar zu diesem Item …');
+  return page.getByPlaceholder('Kommentar zu diesem Item …');
+}
+
+test('package switch protects an unsent item explorer comment until discard is confirmed', async ({
+  page,
+}) => {
+  const editor = await openItemComment(page);
   await editor.fill('Noch nicht abgeschickt');
   await expect(page.getByRole('button', { name: 'Kommentieren', exact: true })).toBeEnabled();
 
@@ -402,6 +406,128 @@ async function openSwitchDialog(page: Page) {
   return page.getByRole('dialog', { name: /Browser Wechselpaket/ });
 }
 
+async function submitPackageSwitch(page: Page) {
+  await page.goto('/#pakete');
+  const dialog = await openSwitchDialog(page);
+  await dialog.getByLabel('Benutzername').fill('switch-reviewer');
+  await dialog.getByLabel('Kennwort').fill('Reviewer-E2E-123!');
+  const submit = dialog.getByRole('button', { name: 'Anmelden und wechseln' });
+  await submit.click();
+  return { dialog, submit };
+}
+
+test('package switch waits for a failed personal note save in another tab', async ({
+  page,
+  context,
+}, testInfo) => {
+  await page.goto('/');
+  await loginToFirstPackage(page);
+  await page.getByRole('link', { name: /Item-Explorer/ }).click();
+  const note = page.getByPlaceholder('Persönliche Notiz...').first();
+  const text = 'Offene Notiz ' + testInfo.project.name;
+  await page.route('**/items/preferences/row-data', (route) => route.fulfill({ status: 503 }), {
+    times: 1,
+  });
+  await note.fill(text);
+  const retry = page.getByRole('button', { name: 'Erneut speichern' });
+  await expect(retry).toBeVisible();
+  const other = await context.newPage();
+  const { dialog, submit } = await submitPackageSwitch(other);
+  await expect(dialog.getByRole('alert')).toContainText('persönliche Änderungen');
+  await page.bringToFront();
+  await expect(note).toHaveValue(text);
+  await retry.click();
+  await expect(page.getByText('Persönliche Änderungen gespeichert', { exact: true })).toBeVisible();
+  await other.bringToFront();
+  await submit.click();
+  await expect(other).toHaveURL('/view/' + switchAp);
+});
+
+test('package expiry keeps the draft through polling and renewal by the same reviewer', async ({
+  page,
+  context,
+}, testInfo) => {
+  const editor = await openItemComment(page);
+  const text = 'Entwurf bei Sitzungsablauf ' + testInfo.project.name;
+  await editor.fill(text);
+  const send = page.getByRole('button', { name: 'Kommentieren', exact: true });
+  await expect(send).toBeEnabled();
+  const other = await context.newPage();
+  await page.clock.setFixedTime(new Date(Date.now() + 25 * 60 * 60 * 1000));
+  await other.goto('/#pakete');
+  const target = other.locator('.ap-card').filter({ hasText: 'Browser Wechselpaket' });
+  await expect(target.getByRole('button', { name: /Anmelden/ })).toBeVisible();
+  await page.bringToFront();
+  await expect(page.getByText('Paketanmeldung abgelaufen.')).toBeVisible();
+  await page.waitForResponse(
+    (response) => response.url().includes('/review/comments?') && response.status() === 401,
+    { timeout: 15_000 },
+  );
+  await expect(editor).toHaveValue(text);
+  await page.clock.setFixedTime(new Date());
+  await other.bringToFront();
+  await target.getByRole('button', { name: /Anmelden/ }).click();
+  await target.getByLabel('Benutzername').fill('switch-reviewer');
+  await target.getByLabel('Kennwort').fill('Reviewer-E2E-123!');
+  await target.getByRole('button', { name: 'Zugang öffnen' }).click();
+  await expect(target.getByRole('alert')).toContainText('anderen Tab');
+  await other.close();
+  await page.bringToFront();
+  const renewalTab = context.waitForEvent('page');
+  await page.getByRole('link', { name: 'Im neuen Tab erneut beim Paket anmelden' }).click();
+  const renewal = await renewalTab;
+  await expect(renewal).toHaveURL('/#pakete');
+  await loginToFirstPackage(renewal);
+  await page.bringToFront();
+  await expect(page.locator('app-package-switch-link')).toContainText('Browser E2E AP');
+  await expect(editor).toHaveValue(text);
+  await expect(send).toBeEnabled({ timeout: 15_000 });
+  await send.click();
+  await expect(editor).toHaveValue('');
+  await expect(page.getByText(text, { exact: true })).toBeVisible();
+});
+
+test('cancelling the last reply releases the package switch in another tab', async ({
+  page,
+  context,
+}, testInfo) => {
+  const editor = await openItemComment(page);
+  const text = 'Antwort abbrechen ' + testInfo.project.name;
+  await editor.fill(text);
+  await page.getByRole('button', { name: 'Kommentieren', exact: true }).click();
+  const thread = page.locator('article.comment-thread').filter({ hasText: text }).first();
+  await thread.getByRole('button', { name: 'Antworten', exact: true }).click();
+  const reply = thread.getByPlaceholder('Antwort schreiben …');
+  await reply.fill('Diese Antwort verwerfen');
+  const other = await context.newPage();
+  const { dialog, submit } = await submitPackageSwitch(other);
+  await expect(dialog.getByRole('alert')).toContainText('anderen Tab');
+  await page.bringToFront();
+  await thread.getByRole('button', { name: 'Abbrechen' }).click();
+  await expect(reply).toBeHidden();
+  await other.bringToFront();
+  await submit.click();
+  await expect(other).toHaveURL('/view/' + switchAp);
+});
+
+test('package switch focuses the visible overview below the loaded introduction', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await loginToFirstPackage(page);
+  await page.route('**/api/view/settings', async (route) => {
+    const response = await route.fetch();
+    const settings = await response.json();
+    settings.landingPageHtml = 'Hinweise zur Anmeldung\n\n'.repeat(65);
+    await route.fulfill({ response, json: settings });
+  });
+  await page.getByRole('link', { name: 'Paket wechseln' }).click();
+  await expect(page.locator('.custom-content')).toBeVisible();
+  const heading = page.getByRole('heading', { name: 'Verfügbare Pakete' });
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+});
+
 test('package switch waits for an unsent unit comment in another tab', async ({
   page,
   context,
@@ -414,12 +540,7 @@ test('package switch waits for an unsent unit comment in another tab', async ({
   const editor = page.getByPlaceholder(/Kommentar zur Aufgabe/);
   await editor.fill('Noch nicht abgeschickt');
   const other = await context.newPage();
-  await other.goto('/#pakete');
-  const dialog = await openSwitchDialog(other);
-  await dialog.getByLabel('Benutzername').fill('switch-reviewer');
-  await dialog.getByLabel('Kennwort').fill('Reviewer-E2E-123!');
-  const submit = dialog.getByRole('button', { name: 'Anmelden und wechseln' });
-  await submit.click();
+  const { dialog, submit } = await submitPackageSwitch(other);
   await expect(dialog.getByRole('alert')).toContainText('anderen Tab');
 
   await page.bringToFront();

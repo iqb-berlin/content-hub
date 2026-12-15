@@ -155,6 +155,10 @@ export class ItemExplorerComponent implements OnInit, OnDestroy, ItemExplorerShe
     return this.feature.commentDrafts.hasChanges;
   }
 
+  get hasPendingPersonalChanges(): boolean {
+    return this.feature.personalData.hasPendingPersonalItemDataChanges();
+  }
+
   canDeactivate(): boolean | Promise<boolean> {
     return this.feature.canDeactivate();
   }

@@ -36,6 +36,26 @@ function createComponent() {
 }
 
 describe('ItemCommentThreadComponent', () => {
+  it('discards only the cancelled reply and releases the last pending draft', () => {
+    const { component } = createComponent();
+    component.startReply('first');
+    component.setReplyText('first', 'Erste Antwort');
+    component.startReply('second');
+    component.setReplyText('second', 'Zweite Antwort');
+    component.setReplyCategoryId('second', 'category');
+    component.cancelReply('second');
+    expect(component.replyingTo).toBeNull();
+    expect(component.replyText('second')).toBe('');
+    expect(component.replyCategoryId('second')).toBe('');
+    expect(component.replyText('first')).toBe('Erste Antwort');
+    expect(component.drafts.hasChanges).toBe(true);
+
+    component.startReply('first');
+    component.cancelReply('first');
+    expect(component.drafts.hasChanges).toBe(false);
+    component.ngOnDestroy();
+  });
+
   it('keeps category drafts per target and reply, and retains them after a failed request', () => {
     const { component, api } = createComponent();
     component.loadThread();

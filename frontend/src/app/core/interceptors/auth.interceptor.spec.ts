@@ -81,6 +81,41 @@ describe('authInterceptor', () => {
     );
   });
 
+  it.each([true, false])(
+    'expires a package on 401 and redirects only a clean tab (pending: %s)',
+    async (pending) => {
+      const expire = vi.fn(() => {
+        token = null;
+      });
+      Object.assign(authMock, {
+        hasCredentialSession: true,
+        hasPendingPackageChanges: pending,
+        expireCredentialSession: expire,
+      });
+      const poll = () =>
+        firstValueFrom(
+          runInInjectionContext(injector, () =>
+            authInterceptor(new HttpRequest('GET', '/api/ap/a/review/comments'), () =>
+              throwError(() => new HttpErrorResponse({ status: 401 })),
+            ),
+          ),
+        );
+      await expect(poll()).rejects.toBeInstanceOf(HttpErrorResponse);
+      expect(expire).toHaveBeenCalledOnce();
+      expect(token).toBeNull();
+      if (pending) {
+        await expect(poll()).rejects.toBeInstanceOf(HttpErrorResponse);
+        expect(accessMock.redirectToAccess).not.toHaveBeenCalled();
+      } else {
+        expect(accessMock.redirectToAccess).toHaveBeenCalledWith(
+          'session_expired',
+          expect.objectContaining({ replaceUrl: true }),
+        );
+      }
+      expect(authMock.clearSession).not.toHaveBeenCalled();
+    },
+  );
+
   it('refreshes OIDC sessions and retries a protected request once after 401', async () => {
     authMock.isOidcUser = true;
     authMock.refreshOidcSession.mockImplementation(async () => {
