@@ -1,8 +1,79 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { of } from 'rxjs';
 import { AppComponent } from './app';
 
 describe('AppComponent', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('holds a single shared lock until the last draft is cleared or the view is left', async () => {
+    const request = vi.fn((_name, _options, hold) => hold());
+    vi.stubGlobal('navigator', { locks: { request } });
+    const auth = { hasCredentialSession: false };
+    const component = new AppComponent(auth as any, {} as any, {} as any);
+    const view = { hasPendingComments: true, hasPendingExplorerChanges: false };
+    const outlet = { isActivated: true, component: view };
+    Object.assign(component, { outlet });
+    component.ngAfterViewChecked();
+    expect(request).not.toHaveBeenCalled();
+
+    auth.hasCredentialSession = true;
+    component.ngAfterViewChecked();
+    component.ngAfterViewChecked();
+    expect(request).toHaveBeenCalledOnce();
+    expect(request).toHaveBeenCalledWith(
+      expect.any(String),
+      { mode: 'shared' },
+      expect.any(Function),
+    );
+    view.hasPendingComments = false;
+    view.hasPendingExplorerChanges = true;
+    component.ngAfterViewChecked();
+    expect(request).toHaveBeenCalledOnce();
+    view.hasPendingExplorerChanges = false;
+    component.ngAfterViewChecked();
+    await expect(request.mock.results[0].value).resolves.toBeUndefined();
+
+    view.hasPendingExplorerChanges = true;
+    component.ngAfterViewChecked();
+    expect(request).toHaveBeenCalledTimes(2);
+    outlet.isActivated = false;
+    component.ngAfterViewChecked();
+    await expect(request.mock.results[1].value).resolves.toBeUndefined();
+    component.ngOnDestroy();
+  });
+
+  it('leaves a replaced package once when a suspended tab resumes without a storage event', async () => {
+    const auth = {
+      initFromStorage: vi.fn(),
+      restoreOidcSessionOnResume: vi.fn(),
+      packageViewReplaced: false,
+    };
+    const router = { navigate: vi.fn().mockResolvedValue(true) };
+    const api = {
+      getPublicSettings: () => of({}),
+      getBackendVersion: () => of({}),
+      getFrontendVersion: () => of({}),
+    };
+    const component = new AppComponent(auth as any, router as any, api as any);
+    component.ngOnInit();
+    try {
+      window.dispatchEvent(new Event('focus'));
+      expect(router.navigate).not.toHaveBeenCalled();
+      auth.packageViewReplaced = true;
+      window.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(new StorageEvent('storage', { key: 'ch_token' }));
+      expect(component.leavingPackage).toBe(true);
+      expect(router.navigate).toHaveBeenCalledOnce();
+      expect(router.navigate).toHaveBeenCalledWith(['/'], { fragment: 'pakete', replaceUrl: true });
+      await router.navigate.mock.results[0].value;
+      expect(component.leavingPackage).toBe(false);
+    } finally {
+      component.ngOnDestroy();
+    }
+  });
+
   it('logs out credential sessions before navigating home', async () => {
     const calls: string[] = [];
     const auth = {

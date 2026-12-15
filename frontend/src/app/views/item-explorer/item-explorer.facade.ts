@@ -386,6 +386,9 @@ export class ItemExplorerFacade implements OnDestroy {
   get itemCommentSessionToken() {
     return this.comments.itemCommentSessionToken;
   }
+  get commentDrafts() {
+    return this.comments.drafts;
+  }
   commentThreadInitiallyOpen = false;
   get commentExportInProgress() {
     return this.comments.commentExportInProgress;
@@ -460,6 +463,8 @@ export class ItemExplorerFacade implements OnDestroy {
   private authSessionSubscription: Subscription | null = null;
   private readonly authStorageListener = (event: StorageEvent) => {
     if (!event.key || event.key === 'ch_token') {
+      // Keep drafts on expiry and never fetch the old package as the new owner.
+      if (this.authService.packageSessionExpired || this.authService.packageViewReplaced) return;
       this.syncItemCommentCountSession();
       this.syncPersonalItemDataSession();
       this.syncItemCollectionSession();
@@ -1548,9 +1553,36 @@ export class ItemExplorerFacade implements OnDestroy {
     this.tableDom = undefined;
   }
 
+  private get hasPendingSharedDraft(): boolean {
+    return this.canPublishExplorer && this.hasPendingDraftChanges();
+  }
+
+  private initialColumnLayout = '';
+
+  // Compare effective values. Editing a default width materializes an explicit
+  // layout, even if the user then restores the original width.
+  private columnLayoutSnapshot(): string {
+    return JSON.stringify({
+      restricted: this.metadataSettings.restrictReviewerColumnsToManagerSelection === true,
+      visible: this.tableColumns.map((column) => column.key),
+      widths: this.allTableColumns.map((column) => [column.key, this.getColumnWidth(column)]),
+    });
+  }
+
+  private get hasPendingColumnChanges(): boolean {
+    return this.showColumnManager && this.columnLayoutSnapshot() !== this.initialColumnLayout;
+  }
+
+  get hasPendingExplorerChanges(): boolean {
+    return (
+      this.hasPendingColumnChanges ||
+      this.hasPendingSharedDraft ||
+      this.hasPendingPersonalItemDataChanges()
+    );
+  }
+
   handleBeforeUnload(event: BeforeUnloadEvent) {
-    const hasPendingSharedDraft = this.canPublishExplorer && this.hasPendingDraftChanges();
-    if (!hasPendingSharedDraft && !this.hasPendingPersonalItemDataChanges()) {
+    if (!this.hasPendingExplorerChanges) {
       return;
     }
     event.preventDefault();
@@ -1600,6 +1632,11 @@ export class ItemExplorerFacade implements OnDestroy {
   }
 
   canDeactivate(): boolean | Promise<boolean> {
+    if (
+      this.hasPendingColumnChanges &&
+      !window.confirm('Ungespeicherte Spalteneinstellungen verwerfen und die Seite verlassen?')
+    )
+      return false;
     if (this.hasPendingPersonalItemDataChanges()) {
       return this.savePersonalChangesBeforeLeaving();
     }
@@ -1613,7 +1650,7 @@ export class ItemExplorerFacade implements OnDestroy {
   }
 
   private canDeactivateSharedExplorer(): boolean | Promise<boolean> {
-    if (!this.canPublishExplorer || !this.hasPendingDraftChanges()) {
+    if (!this.hasPendingSharedDraft) {
       return true;
     }
     return this.confirmLeaveWithUnsavedChanges();
@@ -3362,6 +3399,7 @@ export class ItemExplorerFacade implements OnDestroy {
   openColumnManager() {
     if (!this.isHeaderActionVisible('columnManager') || this.showColumnManager) return;
     this.rememberFocusBeforeOverlay();
+    this.initialColumnLayout = this.columnLayoutSnapshot();
     this.table.openColumnManager();
   }
 

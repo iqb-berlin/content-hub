@@ -1,16 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { of, throwError } from 'rxjs';
+import { firstValueFrom, of, Subject, throwError } from 'rxjs';
 import { AuthService } from './auth.service';
 import type { CredentialLoginResponse, UserProfile } from '../models/api.models';
 import { PendingPersonalSessionStorageService } from './pending-personal-session-storage.service';
 
-function createJwt(sub: string, type = 'user', apId = ''): string {
+function createJwt(sub: string, type = 'user', apId = '', lifetimeSeconds = 3600): string {
   const payload = btoa(
     JSON.stringify({
       sub,
       type,
       apId,
-      exp: Math.floor(Date.now() / 1000) + 3600,
+      exp: Math.floor(Date.now() / 1000) + lifetimeSeconds,
     }),
   )
     .replace(/\+/g, '-')
@@ -69,6 +69,7 @@ describe('AuthService', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     localStorage.clear();
     sessionStorage.clear();
     vi.unstubAllGlobals();
@@ -76,6 +77,28 @@ describe('AuthService', () => {
 
   it('should be created', () => {
     expect(service).toBeTruthy();
+  });
+
+  it('only invalidates the package view when its package or reviewer changes', () => {
+    localStorage.setItem('ch_token', createJwt('reviewer', 'credential', 'ap1'));
+    service.trackPackageView('ap1');
+    service.expireCredentialSession();
+    expect(service.packageViewReplaced).toBe(false);
+    localStorage.setItem('ch_token', createJwt('reviewer', 'credential', 'ap1', 7200));
+    expect(service.packageViewReplaced).toBe(false);
+    localStorage.setItem('ch_token', createJwt('other', 'credential', 'ap1'));
+    expect(service.packageViewReplaced).toBe(true);
+    localStorage.setItem('ch_token', createJwt('reviewer', 'credential', 'ap2'));
+    expect(service.packageViewReplaced).toBe(true);
+    service.trackPackageView(null);
+    expect(service.packageViewReplaced).toBe(false);
+  });
+
+  it('leaves an unrelated public package open when the credential login changes', () => {
+    localStorage.setItem('ch_token', createJwt('reviewer', 'credential', 'ap1'));
+    service.trackPackageView('public');
+    localStorage.setItem('ch_token', createJwt('other', 'credential', 'ap2'));
+    expect(service.packageViewReplaced).toBe(false);
   });
 
   describe('initFromStorage', () => {
@@ -123,6 +146,41 @@ describe('AuthService', () => {
       expect(localStorage.getItem('ch_oidc_refresh_token')).toBeNull();
       expect(service.isLoggedIn).toBe(true);
       expect(service.currentUser).toBeNull();
+    });
+
+    it('expires package access without treating pending edits as an explicit logout', () => {
+      localStorage.setItem('ch_token', createJwt('a', 'credential', 'ap1', -1));
+      localStorage.setItem('ch_auth_type', 'credential');
+      service.initFromStorage();
+
+      expect(service.getToken()).toBeNull();
+      expect(localStorage.getItem('ch_auth_type')).toBeNull();
+      expect(service.isLoggedIn).toBe(false);
+      expect(service.packageSessionExpired).toBe(true);
+      expect(service.credentialApId).toBeNull();
+      expect(httpClientMock.get).not.toHaveBeenCalled();
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
+      service.clearSession();
+      expect(service.hasCredentialSession).toBe(false);
+      expect(service.packageSessionExpired).toBe(false);
+    });
+
+    it('stops showing an active package at expiry without applying the OIDC refresh leeway', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-01-01T10:00:00Z'));
+      localStorage.setItem('ch_token', createJwt('a', 'credential', 'ap1', 1));
+      service.initFromStorage();
+
+      vi.advanceTimersByTime(999);
+      expect(service.isLoggedIn).toBe(true);
+      expect(service.credentialApId).toBe('ap1');
+      vi.advanceTimersByTime(1);
+      expect(service.isLoggedIn).toBe(false);
+      expect(service.credentialApId).toBeNull();
+
+      localStorage.setItem('ch_token', createJwt('b', 'oidc', '', -1));
+      expect(service.isLoggedIn).toBe(true);
+      expect(service.credentialSessionRemainingMs).toBeNull();
     });
 
     it('should skip profile load when no token exists in storage', () => {
@@ -222,6 +280,106 @@ describe('AuthService', () => {
   });
 
   describe('credentialLogin', () => {
+    it('allows only the same package and reviewer to renew while another tab has drafts', async () => {
+      const request = vi.fn(async (_name, _options, commit) => commit(null));
+      vi.stubGlobal('navigator', { locks: { request } });
+      localStorage.setItem('ch_token', createJwt('a', 'credential', 'ap1', -1));
+      service.initFromStorage();
+      const login = (reviewer: string, apId: string) => {
+        httpClientMock.post.mockReturnValueOnce(
+          of({ accessToken: createJwt(reviewer, 'credential', apId) }),
+        );
+        return firstValueFrom(service.credentialLogin(apId, reviewer, 'correct'));
+      };
+      await expect(login('b', 'ap1')).rejects.toThrow('anderen Tab');
+      await expect(login('a', 'ap2')).rejects.toThrow('anderen Tab');
+      expect(service.getToken()).toBeNull();
+      await login('a', 'ap1');
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(service.credentialApId).toBe('ap1');
+      expect(service.packageSessionExpired).toBe(false);
+      expect(localStorage.getItem('ch_expired_package_owner')).toBeNull();
+    });
+
+    it('keeps the active package on failure and changes it only after successful login', () => {
+      vi.stubGlobal(
+        'confirm',
+        vi.fn(() => true),
+      );
+      const first = createJwt('a', 'credential', 'ap1');
+      localStorage.setItem('ch_token', first);
+      httpClientMock.post.mockReturnValueOnce(throwError(() => ({ status: 401 })));
+      service.credentialLogin('ap2', 'reader', 'incorrect').subscribe({ error: () => undefined });
+      expect(service.getToken()).toBe(first);
+      expect(service.credentialApId).toBe('ap1');
+      httpClientMock.post.mockReturnValueOnce(
+        of({ accessToken: createJwt('b', 'credential', 'ap2') }),
+      );
+      service.credentialLogin('ap2', 'reader', 'correct').subscribe();
+      expect(service.credentialApId).toBe('ap2');
+    });
+
+    it('never replaces the shared session while another tab holds comment drafts', async () => {
+      const request = vi.fn(async (_name, _options, commit) => commit(null));
+      vi.stubGlobal('navigator', { locks: { request } });
+      localStorage.setItem('ch_token', createJwt('a', 'credential', 'ap1'));
+      httpClientMock.post.mockReturnValue(of({ accessToken: createJwt('b', 'credential', 'ap2') }));
+      const login = () => firstValueFrom(service.credentialLogin('ap2', 'reader', 'correct'));
+
+      await expect(login()).rejects.toThrow('anderen Tab');
+      expect(service.credentialApId).toBe('ap1');
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
+      expect(request).toHaveBeenCalledWith(
+        expect.any(String),
+        { ifAvailable: true },
+        expect.any(Function),
+      );
+
+      request.mockImplementationOnce(async (_name, _options, commit) => commit({}));
+      await login();
+      expect(service.credentialApId).toBe('ap2');
+    });
+
+    it('asks before switching if the browser cannot check other tabs', async () => {
+      vi.stubGlobal('navigator', {});
+      vi.stubGlobal(
+        'confirm',
+        vi.fn(() => false),
+      );
+      localStorage.setItem('ch_token', createJwt('a', 'credential', 'ap1'));
+      httpClientMock.post.mockReturnValue(of({ accessToken: createJwt('b', 'credential', 'ap2') }));
+      await expect(
+        firstValueFrom(service.credentialLogin('ap2', 'reader', 'correct')),
+      ).rejects.toThrow('abgebrochen');
+      expect(window.confirm).toHaveBeenCalledOnce();
+      expect(service.credentialApId).toBe('ap1');
+    });
+
+    it('does not undo a logout in another tab when a late login response arrives', async () => {
+      localStorage.setItem('ch_token', createJwt('a', 'credential', 'ap1'));
+      const response = new Subject<CredentialLoginResponse>();
+      httpClientMock.post.mockReturnValue(response);
+      const login = firstValueFrom(service.credentialLogin('ap2', 'reader', 'correct'));
+      localStorage.removeItem('ch_token');
+      response.next({
+        accessToken: createJwt('b', 'credential', 'ap2'),
+        apId: 'ap2',
+        username: 'reader',
+      });
+      await expect(login).rejects.toThrow('geändert');
+      expect(service.getToken()).toBeNull();
+    });
+
+    it('only treats package credentials as a package session', () => {
+      localStorage.setItem('ch_token', createJwt('a', 'user', 'ap1'));
+      expect(service.credentialApId).toBeNull();
+      localStorage.setItem(
+        'ch_token',
+        'header.' + btoa(JSON.stringify({ type: 'credential', acpId: 'legacy' })) + '.signature',
+      );
+      expect(service.credentialApId).toBe('legacy');
+    });
+
     it('should store token on successful credential login', () => {
       const response: CredentialLoginResponse = {
         accessToken: 'cred-token',

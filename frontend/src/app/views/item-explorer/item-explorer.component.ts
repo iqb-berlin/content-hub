@@ -151,6 +151,14 @@ export class ItemExplorerComponent implements OnInit, OnDestroy, ItemExplorerShe
     this.feature.handleFullscreenChange();
   }
 
+  get hasPendingComments(): boolean {
+    return this.feature.commentDrafts.hasChanges;
+  }
+
+  get hasPendingExplorerChanges(): boolean {
+    return this.feature.hasPendingExplorerChanges;
+  }
+
   canDeactivate(): boolean | Promise<boolean> {
     return this.feature.canDeactivate();
   }

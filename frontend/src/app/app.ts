@@ -1,6 +1,8 @@
-import { Component, OnInit, OnDestroy } from '@angular/core';
+import { AfterViewChecked, Component, OnInit, OnDestroy, ViewChild } from '@angular/core';
+import { PackageSwitchLinkComponent } from './shared/components/package-switch-link.component';
 import { RouterOutlet, RouterLink, Router } from '@angular/router';
 import { AuthService } from './core/services/auth.service';
+import { holdPackageDraftLock } from './core/services/package-switch-lock';
 import { ApiService } from './core/services/api.service';
 import { applyLanguage, applyTheme } from './core/utils/app-settings.util';
 import { forkJoin } from 'rxjs';
@@ -9,7 +11,7 @@ import { BuildVersion } from './core/models/api.models';
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [RouterOutlet, RouterLink],
+  imports: [RouterOutlet, RouterLink, PackageSwitchLinkComponent],
   template: `
     <header class="app-header">
       <a routerLink="/" class="header-left logo" aria-label="Content Hub – Startseite">
@@ -44,14 +46,24 @@ import { BuildVersion } from './core/models/api.models';
               🔒
             </button>
           }
+          @if (auth.credentialApId; as apId) {
+            @if (!onStartPage) {
+              <app-package-switch-link [apId]="apId" />
+            }
+          }
           <button class="btn-logout" (click)="logout()">Abmelden</button>
+        } @else if (auth.packageSessionExpired && hasPendingChanges) {
+          <span role="status">Paketanmeldung abgelaufen.</span>
+          <a routerLink="/" fragment="pakete" target="_blank" rel="noopener">
+            Im neuen Tab erneut beim Paket anmelden
+          </a>
         } @else {
           <a routerLink="/login">Anmelden</a>
         }
       </nav>
     </header>
-    <main class="app-main">
-      <router-outlet />
+    <main class="app-main" [attr.inert]="leavingPackage ? '' : null">
+      <router-outlet (activate)="trackPackageView()" />
     </main>
     <footer class="app-footer">
       @if (buildVersion) {
@@ -194,7 +206,10 @@ import { BuildVersion } from './core/models/api.models';
     `,
   ],
 })
-export class AppComponent implements OnInit, OnDestroy {
+export class AppComponent implements OnInit, AfterViewChecked, OnDestroy {
+  @ViewChild(RouterOutlet, { static: true }) private outlet?: RouterOutlet;
+  leavingPackage = false;
+  private releaseDraftLock?: () => void;
   buildVersion: BuildVersion | null = null;
   versionMismatch = false;
   versionTitle = '';
@@ -211,12 +226,16 @@ export class AppComponent implements OnInit, OnDestroy {
     applyTheme(detail.theme);
     applyLanguage(detail.language);
   };
+  private readonly tokenStorageListener = (event: StorageEvent) => {
+    if (event.key === 'ch_token') this.leaveReplacedPackage();
+  };
   private readonly appResumeListener = () => {
+    this.leaveReplacedPackage();
     void this.auth.restoreOidcSessionOnResume();
   };
   private readonly visibilityChangeListener = () => {
     if (document.visibilityState === 'visible') {
-      void this.auth.restoreOidcSessionOnResume();
+      this.appResumeListener();
     }
   };
 
@@ -226,9 +245,14 @@ export class AppComponent implements OnInit, OnDestroy {
     private api: ApiService,
   ) {}
 
+  get onStartPage(): boolean {
+    return this.router.url.split(/[?#]/)[0] === '/';
+  }
+
   ngOnInit() {
     window.addEventListener('ch-settings-updated', this.settingsUpdatedListener as EventListener);
     window.addEventListener('focus', this.appResumeListener);
+    window.addEventListener('storage', this.tokenStorageListener);
     document.addEventListener('visibilitychange', this.visibilityChangeListener);
     this.auth.initFromStorage();
 
@@ -257,12 +281,48 @@ export class AppComponent implements OnInit, OnDestroy {
     });
   }
 
+  trackPackageView(): void {
+    this.auth.trackPackageView(this.outlet?.activatedRoute.snapshot.paramMap.get('apId') ?? null);
+  }
+
+  private leaveReplacedPackage(): void {
+    if (this.leavingPackage || !this.auth.packageViewReplaced) return;
+
+    this.leavingPackage = true;
+    void this.router.navigate(['/'], { fragment: 'pakete', replaceUrl: true }).finally(() => {
+      this.leavingPackage = false;
+    });
+  }
+
+  get hasPendingChanges(): boolean {
+    // Another tab cannot run the Explorer's save-before-leaving flow.
+    const view = this.outlet?.isActivated ? this.outlet.component : null;
+    return !!(
+      view &&
+      (('hasPendingComments' in view && view.hasPendingComments) ||
+        ('hasPendingExplorerChanges' in view && view.hasPendingExplorerChanges))
+    );
+  }
+
+  ngAfterViewChecked() {
+    this.auth.hasPendingPackageChanges = this.hasPendingChanges && this.auth.hasCredentialSession;
+    if (this.auth.hasPendingPackageChanges && navigator.locks) {
+      this.releaseDraftLock ??= holdPackageDraftLock();
+    } else if (this.releaseDraftLock) {
+      this.releaseDraftLock();
+      this.releaseDraftLock = undefined;
+    }
+  }
+
   ngOnDestroy() {
+    this.auth.hasPendingPackageChanges = false;
+    this.releaseDraftLock?.();
     window.removeEventListener(
       'ch-settings-updated',
       this.settingsUpdatedListener as EventListener,
     );
     window.removeEventListener('focus', this.appResumeListener);
+    window.removeEventListener('storage', this.tokenStorageListener);
     document.removeEventListener('visibilitychange', this.visibilityChangeListener);
   }
 

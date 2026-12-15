@@ -210,8 +210,10 @@ describe('Unit review comment drafts', () => {
   it('keeps item, unit and booklet drafts separate and restores the selected item on return', () => {
     enableItemComments();
     select('.comment-scope-select select', 'item');
+    expect(fixture.componentInstance.hasPendingComments).toBe(false);
     enterDrafts();
     select('.comment-item-select select', 'I2');
+    expect(fixture.componentInstance.hasPendingComments).toBe(true);
     expect(thread()!.newCommentText).toBe('');
     thread()!.newCommentText = 'Zweites Item';
     select('.comment-scope-select select', 'unit');

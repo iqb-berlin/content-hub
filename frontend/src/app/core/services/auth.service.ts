@@ -1,6 +1,15 @@
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpContext, HttpHeaders } from '@angular/common/http';
-import { BehaviorSubject, Observable, firstValueFrom, map, switchMap, tap, throwError } from 'rxjs';
+import {
+  BehaviorSubject,
+  Observable,
+  firstValueFrom,
+  map,
+  of,
+  switchMap,
+  tap,
+  throwError,
+} from 'rxjs';
 import {
   LoginResponse,
   CredentialLoginResponse,
@@ -9,6 +18,7 @@ import {
 } from '../models/api.models';
 import { BYPASS_APP_AUTH } from '../interceptors/auth-context.tokens';
 import { PendingPersonalSessionStorageService } from './pending-personal-session-storage.service';
+import { allowPackageSwitch, PackageSwitchError } from './package-switch-lock';
 
 // A callback opened in another tab cannot use the original tab's PKCE transaction.
 export class OidcLoginStateError extends Error {}
@@ -28,6 +38,7 @@ type AuthChannelMessage =
 export class AuthService {
   private readonly API = '/api/auth';
   private readonly tokenKey = 'ch_token';
+  private readonly expiredOwnerKey = 'ch_expired_package_owner';
   private readonly OIDC_REDIRECT_KEY = 'oidc_redirect_url';
   private readonly OIDC_STATE_KEY = 'oidc_state';
   private readonly OIDC_CODE_VERIFIER_KEY = 'oidc_code_verifier';
@@ -41,6 +52,9 @@ export class AuthService {
   private oidcRefreshTimeout: ReturnType<typeof setTimeout> | null = null;
   private oidcRefreshPromise: Promise<void> | null = null;
   private currentUserSubject = new BehaviorSubject<UserProfile | null>(null);
+  private cachedSession?: { token: string | null; credential: Record<string, unknown> | null };
+  // Only this tab knows whether a redirect would destroy its active editor.
+  hasPendingPackageChanges = false;
   private readonly tokenStorageListener = (event: StorageEvent) => {
     if (event.key === this.tokenKey && event.newValue) {
       this.pendingPersonalSessionStorage.activateIdentityFromToken(event.newValue);
@@ -66,7 +80,11 @@ export class AuthService {
       return;
     }
 
-    if (this.isCredentialToken(token)) {
+    if (this.session.credential) {
+      if (this.credentialSessionRemainingMs === 0) {
+        this.expireCredentialSession();
+        return;
+      }
       this.switchToCredentialSession();
       return;
     }
@@ -102,8 +120,84 @@ export class AuthService {
     }
   }
 
+  // The header and every package card read these getters during change detection.
+  // Cache the claims for the current token, never the time-dependent validity.
+  private get session() {
+    const token = this.getToken();
+    if (this.cachedSession?.token !== token) {
+      const payload = this.getTokenPayload(token);
+      this.cachedSession = {
+        token,
+        credential: payload?.['type'] === 'credential' ? payload : null,
+      };
+    }
+    return this.cachedSession;
+  }
+
+  get hasCredentialSession(): boolean {
+    return (
+      !!this.session.credential ||
+      (!this.session.token && !!localStorage.getItem(this.expiredOwnerKey))
+    );
+  }
+
+  get packageSessionExpired(): boolean {
+    return this.hasCredentialSession && !this.isLoggedIn;
+  }
+
+  private packageViewOwner: string | null = null;
+
+  trackPackageView(apId: string | null): void {
+    // Public packages can be open alongside a credential-protected package.
+    this.packageViewOwner =
+      apId && apId === this.credentialApId ? this.credentialOwner(this.session.credential) : null;
+  }
+
+  get packageViewReplaced(): boolean {
+    // Expiry and renewal by the same reviewer must keep the original editor.
+    return (
+      !!this.packageViewOwner &&
+      !!this.credentialApId &&
+      this.credentialOwner(this.session.credential) !== this.packageViewOwner
+    );
+  }
+
+  private credentialOwner(payload: Record<string, unknown> | null): string | null {
+    if (payload?.['type'] !== 'credential') return null;
+    const apId = payload['apId'] ?? payload['acpId'];
+    const sub = payload['sub'];
+    return typeof apId === 'string' && apId && typeof sub === 'string' && sub
+      ? JSON.stringify([apId, sub])
+      : null;
+  }
+
+  expireCredentialSession(): void {
+    const { credential } = this.session;
+    if (!credential) return;
+    // Keep only the draft owner's IDs until the next login. Removing the token
+    // still notifies other tabs, which must distinguish expiry from logout.
+    const owner = this.credentialOwner(credential);
+    if (owner) localStorage.setItem(this.expiredOwnerKey, owner);
+    this.clearOidcRefreshTimer();
+    this.clearStoredOidcSession();
+    localStorage.removeItem(this.AUTH_TYPE_KEY);
+    localStorage.removeItem(this.tokenKey);
+  }
+
   get isLoggedIn(): boolean {
-    return !!this.getToken();
+    return !!this.session.token && this.credentialSessionRemainingMs !== 0;
+  }
+
+  get credentialSessionRemainingMs(): number | null {
+    const expires = this.session.credential?.['exp'];
+    return typeof expires === 'number' ? Math.max(0, expires * 1000 - Date.now()) : null;
+  }
+
+  get credentialApId(): string | null {
+    const payload = this.session.credential;
+    if (!payload || this.credentialSessionRemainingMs === 0) return null;
+    const id = payload['apId'] ?? payload['acpId'];
+    return typeof id === 'string' && id ? id : null;
   }
 
   get isAdmin(): boolean {
@@ -295,10 +389,27 @@ export class AuthService {
     username: string,
     password: string,
   ): Observable<CredentialLoginResponse> {
+    const previous = this.getToken();
     return this.http
       .post<CredentialLoginResponse>(`${this.API}/credential-login`, { apId, username, password })
       .pipe(
+        switchMap((res) => {
+          if (!this.hasCredentialSession) return of(res);
+          // A reviewer can renew their own expired login without first discarding drafts.
+          const owner =
+            this.credentialOwner(this.session.credential) ??
+            localStorage.getItem(this.expiredOwnerKey);
+          if (owner && owner === this.credentialOwner(this.getTokenPayload(res.accessToken))) {
+            return of(res);
+          }
+          return allowPackageSwitch(res);
+        }),
         tap((res) => {
+          if (previous !== this.getToken()) {
+            throw new PackageSwitchError(
+              'Die Anmeldung hat sich geändert. Bitte melden Sie sich erneut an.',
+            );
+          }
           this.switchToCredentialSession();
           this.storeApplicationToken(res.accessToken);
         }),
@@ -360,6 +471,7 @@ export class AuthService {
 
   private performLogout(broadcast = true): void {
     this.clearOidcRefreshTimer();
+    localStorage.removeItem(this.expiredOwnerKey);
     localStorage.removeItem(this.tokenKey);
     localStorage.removeItem(this.ID_TOKEN_KEY);
     localStorage.removeItem(this.ACCESS_TOKEN_KEY);
@@ -585,6 +697,7 @@ export class AuthService {
 
   private storeApplicationToken(token: string): void {
     localStorage.setItem(this.tokenKey, token);
+    localStorage.removeItem(this.expiredOwnerKey);
     this.pendingPersonalSessionStorage.activateIdentityFromToken(token);
     this.broadcastAuthEvent({ type: 'app_session_updated' });
   }
@@ -603,10 +716,6 @@ export class AuthService {
     sessionStorage.removeItem(this.OIDC_REDIRECT_KEY);
     sessionStorage.removeItem(this.OIDC_STATE_KEY);
     sessionStorage.removeItem(this.OIDC_CODE_VERIFIER_KEY);
-  }
-
-  private isCredentialToken(token: string | null): boolean {
-    return this.getTokenPayload(token)?.['type'] === 'credential';
   }
 
   private getPrimaryOidcToken(): string | null {

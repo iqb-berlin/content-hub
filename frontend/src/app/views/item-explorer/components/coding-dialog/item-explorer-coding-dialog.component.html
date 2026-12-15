@@ -182,6 +182,7 @@
           </div>
           @if (vm.codingCommentsEnabled && vm.selectedItem) {
             <app-item-comment-thread
+              [drafts]="vm.commentDrafts"
               [apId]="vm.apId"
               [targetType]="'CODING'"
               [unitId]="vm.selectedItem.unitId"

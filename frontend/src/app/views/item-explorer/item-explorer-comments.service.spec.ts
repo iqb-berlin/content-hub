@@ -47,6 +47,17 @@ describe('ItemExplorerCommentsService', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('retains hidden comment drafts across refreshes and clears them for a new identity', () => {
+    service.syncItemCommentCountSession();
+    service.drafts.replies.set('item-reply', 'Antwortentwurf');
+    service.syncItemCommentCountSession();
+    expect(service.drafts.hasChanges).toBe(true);
+
+    service.configure({ ...context, identity: 'user-b' });
+    service.syncItemCommentCountSession();
+    expect(service.drafts.hasChanges).toBe(false);
+  });
+
   it('preserves a newer local count when an older batch completes', () => {
     const response = new Subject<any>();
     api.getItemCommentCounts.mockReturnValue(response);

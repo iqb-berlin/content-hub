@@ -430,6 +430,13 @@ export class ItemCommentThreadComponent implements OnChanges, OnDestroy {
     this.replyingTo = this.replyingTo === rootId ? null : rootId;
   }
 
+  cancelReply(rootId: string): void {
+    const key = this.replyDraftKey(rootId);
+    this.replyDrafts.delete(key);
+    this.drafts.replyCategories.delete(key);
+    this.replyingTo = null;
+  }
+
   replyText(rootId: string): string {
     return this.replyDrafts.get(this.replyDraftKey(rootId)) || '';
   }

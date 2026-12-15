@@ -137,6 +137,9 @@ async function seed(): Promise<void> {
           enableItemListFilter: true,
           enableItemListSort: true,
           enableItemClick: true,
+          enableCommenting: true,
+          commentTargets: ["ITEM", "UNIT"],
+          enablePersonalItemData: true,
           persistUserPreferences: true,
           enableItemCollections: true,
         },
@@ -150,6 +153,37 @@ async function seed(): Promise<void> {
         capabilities: ["review:participate", "item-explorer:view"],
       }),
     );
+    await dataSource.getRepository(ApCredential).save({
+      accessConfigId: accessConfig.id,
+      username: "e2e-explorer-editor",
+      passwordHash: await bcrypt.hash(CREDENTIAL_PASSWORD, 4),
+      capabilities: ["review:participate", "item-explorer:edit"],
+    });
+
+    // A separate package and identity exercise switching through the real login endpoint.
+    const switchAp = await dataSource.getRepository(Ap).save({
+      id: "10000000-0000-4000-8000-000000000008",
+      packageId: "browser-switch",
+      name: "Browser Wechselpaket",
+      apIndex: {
+        version: "0.5.0",
+        packageId: "browser-switch",
+        assessmentParts: [],
+      },
+      settings: {},
+    });
+    const switchAccess = await dataSource.getRepository(ApAccessConfig).save({
+      apId: switchAp.id,
+      accessModel: AccessModel.CREDENTIALS_LIST,
+      allowRegistered: false,
+      featureConfig: {},
+    });
+    await dataSource.getRepository(ApCredential).save({
+      accessConfigId: switchAccess.id,
+      username: "switch-reviewer",
+      passwordHash: await bcrypt.hash(CREDENTIAL_PASSWORD, 4),
+      capabilities: ["review:participate"],
+    });
 
     const sharedState = {
       ui: {},

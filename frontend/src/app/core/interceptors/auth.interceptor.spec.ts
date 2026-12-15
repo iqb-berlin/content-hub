@@ -81,6 +81,41 @@ describe('authInterceptor', () => {
     );
   });
 
+  it.each([true, false])(
+    'expires a package on 401 and redirects only a clean tab (pending: %s)',
+    async (pending) => {
+      const expire = vi.fn(() => {
+        token = null;
+      });
+      Object.assign(authMock, {
+        hasCredentialSession: true,
+        hasPendingPackageChanges: pending,
+        expireCredentialSession: expire,
+      });
+      const poll = () =>
+        firstValueFrom(
+          runInInjectionContext(injector, () =>
+            authInterceptor(new HttpRequest('GET', '/api/ap/a/review/comments'), () =>
+              throwError(() => new HttpErrorResponse({ status: 401 })),
+            ),
+          ),
+        );
+      await expect(poll()).rejects.toBeInstanceOf(HttpErrorResponse);
+      expect(expire).toHaveBeenCalledOnce();
+      expect(token).toBeNull();
+      if (pending) {
+        await expect(poll()).rejects.toBeInstanceOf(HttpErrorResponse);
+        expect(accessMock.redirectToAccess).not.toHaveBeenCalled();
+      } else {
+        expect(accessMock.redirectToAccess).toHaveBeenCalledWith(
+          'session_expired',
+          expect.objectContaining({ replaceUrl: true }),
+        );
+      }
+      expect(authMock.clearSession).not.toHaveBeenCalled();
+    },
+  );
+
   it('refreshes OIDC sessions and retries a protected request once after 401', async () => {
     authMock.isOidcUser = true;
     authMock.refreshOidcSession.mockImplementation(async () => {
@@ -135,6 +170,22 @@ describe('authInterceptor', () => {
     expect(authMock.clearSession).not.toHaveBeenCalled();
     expect(accessMock.redirectToAccess).not.toHaveBeenCalled();
     expect(token).toBe('new-login-token');
+  });
+
+  it('ignores a late 403 from the previous package after a switch', async () => {
+    token = 'first-package';
+    const response$ = new Subject<HttpResponse<unknown>>();
+    const req = new HttpRequest('GET', '/api/view/ap/ap-1/units/u1');
+    const result = firstValueFrom(
+      runInInjectionContext(injector, () => authInterceptor(req, () => response$)),
+    );
+
+    token = 'new-package';
+    response$.error(new HttpErrorResponse({ status: 403 }));
+
+    await expect(result).rejects.toBeInstanceOf(HttpErrorResponse);
+    expect(accessMock.redirectToAccess).not.toHaveBeenCalled();
+    expect(token).toBe('new-package');
   });
 
   it('does not attach the app bearer token to bypassed requests', async () => {

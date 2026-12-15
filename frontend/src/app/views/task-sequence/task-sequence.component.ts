@@ -635,6 +635,13 @@ interface ReviewBookletOption {
   ],
 })
 export class TaskSequenceComponent implements OnInit, OnDestroy {
+  @ViewChild(UnitViewComponent) private unitView?: UnitViewComponent;
+  @ViewChild(ItemCommentThreadComponent) private bookletComments?: ItemCommentThreadComponent;
+
+  get hasPendingComments(): boolean {
+    return !!(this.unitView?.hasPendingComments || this.bookletComments?.drafts.hasChanges);
+  }
+
   @ViewChild('reviewWorkspace') reviewWorkspace?: ElementRef<HTMLElement>;
 
   apId = '';

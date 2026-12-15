@@ -1,11 +1,13 @@
 import { Inject, Injectable, OnDestroy } from '@angular/core';
 import { Observable, ReplaySubject, Subject, takeUntil, timeout } from 'rxjs';
 import { ApiService } from '../../core/services/api.service';
+import { CommentThreadDrafts } from '../comment-thread/comment-thread-drafts';
 import { ReadonlyExplorerItem } from './item-explorer.models';
 import { ItemExplorerBrowser } from './item-explorer-browser.service';
 
 @Injectable()
 export class ItemExplorerCommentsService implements OnDestroy {
+  readonly drafts = new CommentThreadDrafts();
   private destroyed = false;
   private readonly destroy$ = new ReplaySubject<void>(1);
   private readonly countsChanged = new Subject<void>();
@@ -218,6 +220,7 @@ export class ItemExplorerCommentsService implements OnDestroy {
 
     this.stopCommentAutoRefresh();
     this.itemCommentCountSessionIdentity = nextIdentity;
+    this.drafts.clear();
     this.itemCommentAliases.clear();
     this.itemCommentSessionToken += 1;
     this.commentExportInProgress = false;

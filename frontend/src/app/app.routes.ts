@@ -3,6 +3,7 @@ import {
   reviewCommentsGuard,
   reviewManageGuard,
 } from './core/guards/capability.guard';
+import { packageSwitchGuard } from './core/guards/package-switch.guard';
 import { Routes } from '@angular/router';
 import { authGuard, adminGuard, apManagerGuard } from './core/guards/auth.guard';
 import { apViewGuard } from './core/guards/ap-view.guard';
@@ -124,11 +125,13 @@ export const routes: Routes = [
       },
       {
         path: 'unit/:unitId',
+        canDeactivate: [packageSwitchGuard],
         loadComponent: () =>
           import('./views/unit-view/unit-view.component').then((m) => m.UnitViewComponent),
       },
       {
         path: 'sequence/:sequenceId',
+        canDeactivate: [packageSwitchGuard],
         loadComponent: () =>
           import('./views/task-sequence/task-sequence.component').then(
             (m) => m.TaskSequenceComponent,
@@ -163,6 +166,7 @@ export const routes: Routes = [
       },
       {
         path: 'item/:itemId',
+        canDeactivate: [packageSwitchGuard],
         canActivate: [explorerCapabilityGuard],
         loadComponent: () =>
           import('./views/item-view/item-view.component').then((m) => m.ItemViewComponent),

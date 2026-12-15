@@ -307,6 +307,37 @@ describe('ItemExplorerFacade automatic comment refresh', () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
+  it('exposes pending drafts from both the item preview and the coding dialog', () => {
+    component.previewViewModel.commentDrafts.newComments.set('item', 'Noch offen');
+    expect(component.commentDrafts.hasChanges).toBe(true);
+    component.previewViewModel.commentDrafts.newComments.delete('item');
+    expect(component.commentDrafts.hasChanges).toBe(false);
+
+    component.codingDialogViewModel.commentDrafts.replies.set('coding', 'Antwort');
+    expect(component.commentDrafts.hasChanges).toBe(true);
+    component.comments.itemCommentsEnabled = false;
+    (component as any).syncItemCommentCountSession();
+    expect(component.commentDrafts.hasChanges).toBe(false);
+  });
+
+  it('keeps unsent text on expiry and same-owner renewal, then clears it for a different owner', () => {
+    const auth = (component as any).authService;
+    const token = auth.getToken();
+    const storageChange = () => (component as any).authStorageListener({ key: 'ch_token' });
+    component.commentDrafts.newComments.set('item', 'Noch offen');
+    auth.packageSessionExpired = true;
+    auth.getToken = () => null;
+    storageChange();
+    expect(component.commentDrafts.newComments.get('item')).toBe('Noch offen');
+    auth.packageSessionExpired = false;
+    auth.getToken = () => token;
+    storageChange();
+    expect(component.commentDrafts.newComments.get('item')).toBe('Noch offen');
+    auth.getToken = () => createJwt('other-reviewer');
+    storageChange();
+    expect(component.commentDrafts.hasChanges).toBe(false);
+  });
+
   it('refreshes counts and the selected thread every five seconds', () => {
     const token = component.comments.itemCommentRefreshToken;
     const sessionToken = component.comments.itemCommentSessionToken;
@@ -1490,12 +1521,14 @@ describe('ItemExplorerFacade', () => {
       const leaving = component.canDeactivate();
       second.error(new Error('offline'));
       await expect(leaving).resolves.toBe(false);
+      expect(component.hasPendingExplorerChanges).toBe(true);
       expect(component.personalData.personalItemData['row-1'].note).toBe('latest');
       const retriedNavigation = component.canDeactivate();
       expect(patch).toHaveBeenNthCalledWith(3, 'ap-1', 'row-1', { note: 'latest' }, 'read-only');
       retry.next({});
       retry.complete();
       await expect(retriedNavigation).resolves.toBe(true);
+      expect(component.hasPendingExplorerChanges).toBe(false);
       expect(component.personalData.personalDataSaveState).toBe('saved');
       expect(component.personalData.personalItemData['row-1'].note).toBe('latest');
     } finally {
@@ -2417,6 +2450,60 @@ describe('ItemExplorerFacade', () => {
     expect(component.canMoveTableColumn(tableColumns[0], 1)).toBe(false);
     expect(component.canMoveTableColumn(tableColumns[1], 1)).toBe(false);
     expect(component.canMoveTableColumn(tableColumns[2], 1)).toBe(false);
+  });
+
+  it('protects unsaved column edits before a draft patch exists', () => {
+    const component = createFacade();
+    const confirm = vi
+      .spyOn(window, 'confirm')
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+    try {
+      component.openColumnManager();
+      const column = component.allTableColumns.find((entry) => entry.id === 'unitLabel')!;
+      const original = component.getColumnWidth(column);
+      expect(component.hasPendingExplorerChanges).toBe(false);
+      component.setColumnWidth(column, original + 10);
+      expect(component.hasPendingExplorerChanges).toBe(true);
+      const unload = new Event('beforeunload', { cancelable: true }) as BeforeUnloadEvent;
+      component.handleBeforeUnload(unload);
+      expect(unload.defaultPrevented).toBe(true);
+      expect(component.canDeactivate()).toBe(false);
+      expect(component.getColumnWidth(column)).toBe(original + 10);
+      expect(component.canDeactivate()).toBe(true);
+      component.setColumnWidth(column, original);
+      expect(component.hasPendingExplorerChanges).toBe(false);
+      component.toggleReferenceNumberVisibility();
+      expect(component.hasPendingExplorerChanges).toBe(true);
+      component.closeColumnManager();
+      expect(component.hasPendingExplorerChanges).toBe(false);
+      expect(confirm).toHaveBeenCalledTimes(2);
+    } finally {
+      confirm.mockRestore();
+      destroyFacade(component);
+    }
+  });
+
+  it('protects changes to column order and reviewer restrictions but ignores the search field', () => {
+    const component = createFacade();
+    (component as any).explorerEditingAllowed = true;
+    component.enableTags = true;
+    try {
+      component.openColumnManager();
+      component.setColumnFilterText('Aufgabe');
+      expect(component.hasPendingExplorerChanges).toBe(false);
+      const column = component.tableColumns.find((entry) => entry.id === 'unitLabel')!;
+      component.moveColumnDown(column);
+      expect(component.hasPendingExplorerChanges).toBe(true);
+      component.moveColumnUp(column);
+      expect(component.hasPendingExplorerChanges).toBe(false);
+      component.setRestrictReviewerColumns(true);
+      expect(component.hasPendingExplorerChanges).toBe(true);
+      component.closeColumnManager();
+      expect(component.hasPendingExplorerChanges).toBe(false);
+    } finally {
+      destroyFacade(component);
+    }
   });
 
   it('restores column settings when the column manager is cancelled', () => {
@@ -7186,6 +7273,44 @@ describe('ItemExplorerFacade', () => {
     } as any);
 
     expect(moveSelectedItem).toHaveBeenCalledWith(-1);
+  });
+
+  it('protects shared edits during save, after a failure and until publication', async () => {
+    const first = new Subject<ReturnType<typeof createExplorerEnvelope>>();
+    const clean = createExplorerEnvelope({ status: 'CLEAN' });
+    const patchItemExplorerDraft = vi
+      .fn()
+      .mockReturnValueOnce(first)
+      .mockReturnValueOnce(of(createExplorerEnvelope({ status: 'DIRTY' })));
+    const component = createFacade({
+      api: { patchItemExplorerDraft, saveItemExplorerDraft: () => of(clean) },
+    });
+    try {
+      (component as any).applySharedExplorerEnvelope(clean);
+      vi.spyOn(component, 'reloadItems').mockImplementation(() => undefined);
+      expect(component.hasPendingExplorerChanges).toBe(false);
+      component.draft.queueDraftPatch('UI_STATE_CHANGED', { ui: { sortField: 'itemId' } });
+      expect(component.hasPendingExplorerChanges).toBe(true);
+      const saving = component.draft.flushDraftPatch();
+      expect(component.hasPendingExplorerChanges).toBe(true);
+      first.error({ status: 503 });
+      await expect(saving).resolves.toMatchObject({ kind: 'failed' });
+      expect(component.hasPendingExplorerChanges).toBe(true);
+      await expect(component.draft.flushDraftPatch()).resolves.toMatchObject({ kind: 'applied' });
+      expect(component.hasPendingExplorerChanges).toBe(true);
+      await expect(component.saveExplorerDraft(true)).resolves.toBe(true);
+      expect(component.hasPendingExplorerChanges).toBe(false);
+    } finally {
+      destroyFacade(component);
+    }
+  });
+
+  it('does not block a reader on a shared draft they cannot publish', () => {
+    const component = createFacade();
+    component.draft.acceptEnvelope(createExplorerEnvelope({ status: 'DIRTY', canPublish: false }));
+    expect(component.hasPendingExplorerChanges).toBe(false);
+    expect(component.canDeactivate()).toBe(true);
+    destroyFacade(component);
   });
 
   it('keeps review and discard closed when there are no unpublished changes', () => {
