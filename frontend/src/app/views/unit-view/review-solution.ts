@@ -9,9 +9,11 @@ import {
   PlayerSolutionPrefill,
   PlayerSolutionResponse,
 } from '../item-explorer/item-explorer-solution-prefill';
+import { hasInvalidNumericMatch } from './review-rule-values';
 
 export interface ReviewSolution {
   prefill: PlayerSolutionPrefill;
+  availableVariableIds: ReadonlySet<string>;
   unavailableVariables: string[];
 }
 
@@ -31,21 +33,37 @@ export function deriveReviewSolution(
   resolveTarget: PlayerResponseTargetResolver,
 ): ReviewSolution {
   const unavailableVariables: string[] = [];
-  const availableVariables: CodingVariableLike[] = [];
+  const prefilledVariables: CodingVariableLike[] = [];
+  const availableVariableIds = new Set<string>();
+  const invalidNumbers = new Set(variables.filter(hasInvalidNumericMatch));
   const responses = new Map<string, PlayerSolutionResponse>();
   const dropListsById = new Map<string, PlayerDropList>();
   const unavailable = (message: string): ReviewSolution => ({
     prefill: { status: 'unavailable', responses: [], message },
+    availableVariableIds: new Set<string>(),
     unavailableVariables,
   });
 
   for (const variable of relevantVariables) {
-    const solution = derivePlayerSolutionPrefill(variable, variables, resolveTarget);
+    if (invalidNumbers.has(variable)) {
+      unavailableVariables.push(String(variable.alias || variable.id));
+      continue;
+    }
+    // Keep validated answers in the player, even if a section only opens later.
+    // A reference can replace the rules only when every contributing field is unconditional.
+    let conditional = false;
+    const solution = derivePlayerSolutionPrefill(variable, variables, (source) => {
+      if (invalidNumbers.has(source)) return undefined;
+      const target = resolveTarget(source);
+      if (target?.conditional) conditional = true;
+      return target;
+    });
     if (solution.status === 'unavailable') {
       unavailableVariables.push(String(variable.alias || variable.id));
       continue;
     }
-    availableVariables.push(variable);
+    prefilledVariables.push(variable);
+    if (!conditional) availableVariableIds.add(String(variable.alias || variable.id));
     for (const list of solution.dropLists || []) dropListsById.set(list.id, list);
     for (const response of solution.responses) {
       const key = response.id.toLowerCase();
@@ -85,7 +103,7 @@ export function deriveReviewSolution(
       variables as VariableCodingData[],
     );
     if (
-      availableVariables.some((variable) => {
+      prefilledVariables.some((variable) => {
         const result = coded.find(
           (response) => response.id === String(variable.alias || variable.id),
         );
@@ -111,9 +129,10 @@ export function deriveReviewSolution(
       responses: [...responses.values()],
       ...(dropLists.length ? { dropLists } : {}),
       message: unavailableVariables.length
-        ? `Teilweise Musterlösung: ${availableVariables.length} von ${relevantVariables.length} Kodiervariablen sind eindeutig im Player darstellbar. Für die übrigen bitte die Kodieranweisungen verwenden.`
+        ? `Teilweise Musterlösung: ${prefilledVariables.length} von ${relevantVariables.length} Kodiervariablen können vorausgefüllt werden. Für die übrigen bitte die Kodieranweisungen verwenden.`
         : 'Die Musterlösung wurde aus den Lösungsregeln abgeleitet und mit dem Kodierschema geprüft.',
     },
+    availableVariableIds,
     unavailableVariables,
   };
 }

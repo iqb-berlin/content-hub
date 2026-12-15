@@ -290,6 +290,33 @@ describe("Review visibility, groups and synchronization API", () => {
     if (app) await app.close();
   });
 
+  it("applies the review coding mode to all participants and preserves it for older clients", async () => {
+    expect(config.reviewCodingMode).toBe("FULL");
+    for (const invalid of ["compact", "ALL", true, null, 0]) {
+      await request(server)
+        .put(configApi())
+        .set(headers(manager))
+        .send({ ...config, reviewCodingMode: invalid })
+        .expect(400);
+    }
+    await request(server)
+      .put(configApi())
+      .set(headers(actors[0].token))
+      .send({ ...config, reviewCodingMode: "NONE" })
+      .expect(403);
+    for (const mode of ["COMPACT", "NONE", "FULL"]) {
+      await saveConfig({ reviewCodingMode: mode });
+      expect(config.reviewCodingMode).toBe(mode);
+      await saveConfig({ reviewCodingMode: undefined });
+      expect(config.reviewCodingMode).toBe(mode);
+      const start = await request(server)
+        .get(`/api/view/ap/${apId}`)
+        .set(headers(actors[0].token))
+        .expect(200);
+      expect(start.body.featureConfig.reviewCodingMode).toBe(mode);
+    }
+  });
+
   it.each(["hideReviewMetadata", "hideReviewDeveloperNames"])(
     "persists %s with validation, manager grants and version checks",
     async (setting) => {

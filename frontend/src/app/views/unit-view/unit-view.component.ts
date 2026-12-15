@@ -16,12 +16,13 @@ import { ActivatedRoute } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { DomSanitizer } from '@angular/platform-browser';
-import { CodingAsText, CodingSchemeTextFactory } from '@iqb/responses';
+import { CodingAsText } from '@iqb/responses';
 import { Subscription } from 'rxjs';
 import { ApiService } from '../../core/services/api.service';
 import {
   FeatureConfig,
   FilePreviewVomdData,
+  ReviewCodingMode,
   ReviewNavigationItem,
   UnitCommentAvailability,
   UnitViewData,
@@ -46,14 +47,7 @@ import {
   mergePlayerSolutionIntoDataParts,
 } from '../item-explorer/item-explorer-solution-prefill';
 import { deriveReviewSolution, ReviewSolution } from './review-solution';
-
-type ReviewCodingAsText = Omit<CodingAsText, 'codes'> & {
-  manualInstructionText?: string;
-  codes: (CodingAsText['codes'][number] & {
-    manualInstructionText?: string;
-    description?: string;
-  })[];
-};
+import { compactReviewCoding, ReviewCodingAsText, reviewCodingText } from './review-coding';
 
 interface ReviewPageCoding {
   locations: PlayerTargetLocation[];
@@ -126,13 +120,7 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
               class="btn btn-outline btn-sm btn-state"
               type="button"
               (click)="toggleSolution()"
-              [disabled]="
-                codingSchemeLoading ||
-                !definitionContent ||
-                !playerSessionId ||
-                solutionRequestPending ||
-                printMode !== 'off'
-              "
+              [disabled]="codingSchemeLoading || !interactivePlayerReady || solutionRequestPending"
               [attr.aria-pressed]="solutionVisible"
               [attr.aria-busy]="solutionRequestPending"
             >
@@ -169,6 +157,16 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
           </select>
         </div>
       </div>
+
+      @if (reviewMode && reviewCodingMode !== 'FULL') {
+        @if (solutionRequestError) {
+          <p role="alert" class="help-text">{{ solutionRequestError }}</p>
+        } @else if (solutionVisible && reviewSolution.unavailableVariables.length) {
+          <p role="status" class="help-text">
+            Für diese Aufgabe ist nur eine teilweise Musterlösung verfügbar.
+          </p>
+        }
+      }
 
       @if (showCommentBtn && !reviewMode) {
         <app-item-comment-thread
@@ -535,8 +533,9 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
       </ng-template>
 
       <ng-template #codingContent>
-        <div class="coding-content">
-          @if (reviewMode && !codingSchemeLoading) {
+        @let compact = reviewCodingMode === 'COMPACT';
+        <div class="coding-content" [class.compact]="compact">
+          @if (reviewMode && !compact && !codingSchemeLoading) {
             <div class="solution-info" role="status">
               <strong>{{ solutionVisible ? 'Musterlösung eingeblendet' : 'Musterlösung' }}</strong>
               <p>{{ reviewSolution.prefill.message }}</p>
@@ -561,11 +560,13 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
             <p class="help-text">Kodierung wird geladen...</p>
           } @else if (codingSchemeAsText?.length) {
             <label class="coding-filter">
-              <span>Kodiervariablen filtern</span>
+              @if (!compact) {
+                <span>Kodiervariablen filtern</span>
+              }
               <input
                 type="search"
                 aria-label="Kodiervariablen filtern"
-                placeholder="ID, Name oder Code"
+                [placeholder]="compact ? 'Kodierung durchsuchen' : 'ID, Name oder Code'"
                 [(ngModel)]="codingFilterText"
               />
             </label>
@@ -578,8 +579,9 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
                 </span>
               </label>
             }
-            @if (visibleCodingSchemeAsText.length) {
-              @for (coding of visibleCodingSchemeAsText; track coding.id) {
+            @let visibleCodings = visibleCodingSchemeAsText;
+            @if (visibleCodings.length) {
+              @for (coding of visibleCodings; track coding.id) {
                 <section
                   class="coding-variable"
                   [class.current-coding]="reviewMode && coding.id === activeReviewCodingId"
@@ -591,15 +593,24 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
                       <span> – {{ coding.label }}</span>
                     }
                   </h4>
-                  @if (reviewMode && coding.source) {
+                  @if (coding.showSolution) {
+                    <p class="solution-reference">{{ solutionReference }}</p>
+                  } @else if (compact && !coding.manualInstructionText && !coding.codes.length) {
+                    <p class="help-text">
+                      Keine Kodieranweisung oder darstellbare Lösung verfügbar.
+                    </p>
+                  }
+                  @if (reviewMode && !compact && coding.source) {
                     <p class="help-text">{{ coding.source }}</p>
                   }
-                  @if (reviewMode && coding.processing) {
+                  @if (reviewMode && !compact && coding.processing) {
                     <p class="help-text">{{ coding.processing }}</p>
                   }
                   @if (coding.manualInstructionText) {
                     <div class="coding-instruction">
-                      <strong>Variablenanweisung</strong>
+                      @if (!compact) {
+                        <strong>Variablenanweisung</strong>
+                      }
                       <div [innerHTML]="coding.manualInstructionText"></div>
                     </div>
                   }
@@ -607,10 +618,14 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
                     @for (code of coding.codes; track code.id) {
                       <div class="coding-code">
                         <strong>{{ reviewMode ? 'Code ' : '' }}{{ code.id }}</strong>
-                        <span class="coding-score"
-                          >({{ code.score
-                          }}{{ reviewMode ? (code.score === 1 ? ' Punkt' : ' Punkte') : '' }})</span
-                        >
+                        @if ((!compact || coding.showScores) && typeof code.score === 'number') {
+                          <span class="coding-score"
+                            >({{ code.score
+                            }}{{
+                              reviewMode ? (code.score === 1 ? ' Punkt' : ' Punkte') : ''
+                            }})</span
+                          >
+                        }
                         <span>{{ code.label }}</span>
                       </div>
                       @if (reviewMode && code.description && code.description !== code.label) {
@@ -618,21 +633,29 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
                       }
                       @if (code.manualInstructionText) {
                         <div class="coding-instruction code-instruction">
-                          <strong>Kodieranweisung</strong>
+                          @if (!compact) {
+                            <strong>Kodieranweisung</strong>
+                          }
                           <div [innerHTML]="code.manualInstructionText"></div>
                         </div>
+                      } @else if (code.instructionReference) {
+                        <p class="coding-instruction code-instruction">
+                          {{ code.instructionReference }}
+                        </p>
                       }
                       @if (reviewMode && code.ruleSetDescriptions.length) {
                         <div class="coding-instruction code-instruction">
-                          <strong>
-                            Kodierregeln:
-                            {{
-                              code.ruleSetOperatorAnd
-                                ? 'Alle folgenden Bedingungen müssen'
-                                : 'Mindestens eine der folgenden Bedingungen muss'
-                            }}
-                            zutreffen
-                          </strong>
+                          @if (!compact || code.ruleSetDescriptions.length > 1) {
+                            <strong>
+                              Kodierregeln:
+                              {{
+                                code.ruleSetOperatorAnd
+                                  ? 'Alle folgenden Bedingungen müssen'
+                                  : 'Mindestens eine der folgenden Bedingungen muss'
+                              }}
+                              zutreffen
+                            </strong>
+                          }
                           <ul>
                             @for (rule of code.ruleSetDescriptions; track $index) {
                               <li>{{ rule }}</li>
@@ -1051,6 +1074,48 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
         margin: 0 0 6px 24px;
         font-size: 0.82rem;
       }
+      .compact .coding-filter {
+        margin-bottom: 8px;
+      }
+      .compact .coding-filter input {
+        padding: 6px 9px;
+      }
+      .compact .coding-codes {
+        gap: 3px;
+      }
+      .compact .coding-score {
+        color: var(--color-primary);
+      }
+      .compact .coding-variable {
+        padding: 10px;
+        overflow-wrap: anywhere;
+        background: var(--color-surface);
+      }
+      .compact .coding-variable h4 {
+        margin: 0 0 6px;
+      }
+      .compact .solution-reference {
+        margin: 0;
+      }
+      .compact .solution-reference + .coding-codes:not(:empty) {
+        margin-top: 6px;
+      }
+      .compact .coding-instruction {
+        margin: 0 0 4px;
+        padding: 0;
+        border: 0;
+        background: none;
+        font-size: inherit;
+        line-height: 1.5;
+      }
+      .compact .coding-instruction ul {
+        margin: 0;
+        padding-left: 1.25rem;
+      }
+      .compact .coding-instruction ul:has(> li:only-child) {
+        padding-left: 0;
+        list-style: none;
+      }
       .coding-content :first-child,
       .richtext-content :first-child {
         margin-top: 0;
@@ -1177,6 +1242,7 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
   isNarrowLayout = false;
   reviewPanelCollapsed = false;
   reviewCodingVisible = false;
+  readonly solutionReference = 'Siehe Musterlösung';
   private activeReviewCoding?: ReviewCodingAsText;
   private reviewCodingTargets: ReviewPageCoding[] = [];
   private reviewItemTargets = new Map<string, ReviewPageCoding>();
@@ -1188,6 +1254,7 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
 
   // Feature config
   showMetadata = false;
+  reviewCodingMode: ReviewCodingMode = 'FULL';
   showCodingScheme = false;
   showRichText = false;
   showMetadataToggle = false;
@@ -1419,6 +1486,10 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
     return 'off';
   }
 
+  get interactivePlayerReady(): boolean {
+    return !!this.definitionContent && !!this.playerSessionId && this.printMode === 'off';
+  }
+
   get visibleUnitMetadata(): FilePreviewVomdData['unitProfiles'] {
     if (!this.reviewMode) return this.unitMetadata;
     return this.unitMetadata.filter((entry) => {
@@ -1448,7 +1519,7 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   get visibleCodingSchemeAsText(): ReviewCodingAsText[] {
-    const visibleCodings =
+    let visibleCodings =
       !this.reviewMode && this.showAllCodingVariables
         ? this.availableCodingSchemeAsText
         : this.availableCodingSchemeAsText.filter((coding) =>
@@ -1459,25 +1530,39 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
         left.id.localeCompare(right.id, 'de', { numeric: true }),
       );
     }
-    const term = this.codingFilterText.trim().toLowerCase();
-    if (!term) return visibleCodings;
+    if (this.reviewCodingMode === 'COMPACT') {
+      const interactive = this.interactivePlayerReady;
+      visibleCodings = visibleCodings.map((coding) =>
+        compactReviewCoding(
+          coding,
+          interactive && this.reviewSolution.availableVariableIds.has(coding.id),
+        ),
+      );
+    }
+    const filter = this.codingFilterText.trim();
+    if (!filter) return visibleCodings;
+    const normalize = (text: string) =>
+      (this.reviewMode ? text.replace(/\s+/g, ' ') : text).toLowerCase();
+    const term = normalize(filter);
+    const instructionField = this.reviewMode ? 'instructionSearchText' : 'manualInstructionText';
     return visibleCodings.filter((coding) => {
       const searchableText = [
         coding.id,
         coding.label,
-        (coding as any).manualInstructionText,
+        coding.showSolution ? this.solutionReference : undefined,
+        coding.manualInstructionText && coding[instructionField],
         ...coding.codes.flatMap((code) => [
           code.id,
           code.label,
           code.description,
-          (code as any).manualInstructionText,
+          code.manualInstructionText && code[instructionField],
+          code.instructionReference,
           ...(this.reviewMode ? code.ruleSetDescriptions : []),
         ]),
       ]
         .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-      return searchableText.includes(term);
+        .join(' ');
+      return normalize(searchableText).includes(term);
     });
   }
 
@@ -1569,7 +1654,11 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
     this.showMetadata = this.reviewMode
       ? featureConfig.hideReviewMetadata !== true
       : !!featureConfig.showMetadata;
-    this.showCodingScheme = this.reviewMode || !!featureConfig.showCodingScheme;
+    this.reviewCodingMode = this.reviewMode ? (featureConfig.reviewCodingMode ?? 'FULL') : 'FULL';
+    this.showCodingScheme = this.reviewMode
+      ? this.reviewCodingMode !== 'NONE'
+      : !!featureConfig.showCodingScheme;
+    if (!this.showCodingScheme) this.reviewCodingVisible = false;
     this.showRichText = !this.reviewMode && !!featureConfig.showRichText;
     this.showMetadataToggle = this.showMetadata || this.showCodingScheme || this.showRichText;
 
@@ -1788,20 +1877,22 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   toggleSolution() {
-    if (
-      !this.reviewMode ||
-      !this.playerSessionId ||
-      this.solutionRequestPending ||
-      this.printMode !== 'off'
-    )
-      return;
-    this.reviewCodingVisible = true;
-    this.reviewPanelCollapsed = false;
-    this.keepReviewCommentEditorVisible();
-    this.revealReviewCoding();
+    if (!this.reviewMode || !this.interactivePlayerReady || this.solutionRequestPending) return;
+    if (this.showCodingScheme) {
+      this.reviewCodingVisible = true;
+      this.reviewPanelCollapsed = false;
+      this.keepReviewCommentEditorVisible();
+      this.revealReviewCoding();
+    }
     this.changeDetector.markForCheck();
-    if (!this.solutionVisible && this.reviewSolution.prefill.status !== 'available') return;
     this.solutionRequestError = '';
+    if (!this.solutionVisible && this.reviewSolution.prefill.status !== 'available') {
+      if (this.reviewCodingMode !== 'FULL') {
+        this.solutionRequestError =
+          'Für diese Aufgabe ist keine eindeutige Musterlösung verfügbar.';
+      }
+      return;
+    }
     if (!this.solutionVisible) {
       // Material choice controls commit their form value on blur. Moving focus
       // into the parent document does not consistently blur them in every browser.
@@ -2056,6 +2147,7 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   toggleReviewCoding() {
+    if (!this.showCodingScheme) return;
     this.reviewCodingVisible = !this.reviewCodingVisible;
     if (this.reviewCodingVisible) {
       this.keepReviewCommentEditorVisible();
@@ -2095,6 +2187,8 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
         coding = {
           ...coding,
           manualInstructionText: coding.manualInstructionText || source.manualInstructionText,
+          instructionSearchText: coding.instructionSearchText ?? source.instructionSearchText,
+          instructionKey: coding.instructionKey || source.instructionKey,
           codes: coding.codes.length ? coding.codes : source.codes,
         };
       }
@@ -2404,7 +2498,7 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
         : Array.isArray((codingScheme as any)?.variableCodings)
           ? (codingScheme as any).variableCodings
           : [];
-      const codingSchemeAsText = CodingSchemeTextFactory.asText(variableCodings);
+      const codingSchemeAsText = reviewCodingText(variableCodings);
       if (
         codingSchemeAsText.some((coding) => typeof coding.id !== 'string' || !coding.id.trim()) ||
         new Set(codingSchemeAsText.map((coding) => coding.id.toLowerCase())).size !==
@@ -2412,28 +2506,6 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
       ) {
         throw new Error('Coding variables require a non-empty ID');
       }
-      codingSchemeAsText.forEach((coding, index) => {
-        const rawVariable = variableCodings[index];
-        if (!rawVariable) return;
-        (coding as any).manualInstructionText = rawVariable.manualInstruction;
-        coding.codes.forEach((code) => {
-          const rawCode = rawVariable.codes?.find(
-            (candidate: any) =>
-              (candidate.id === null ? 'null' : candidate.id?.toString(10)) === code.id,
-          );
-          code.ruleSetDescriptions ??= [];
-          if (rawCode) {
-            (code as any).manualInstructionText = rawCode.manualInstruction;
-            (code as any).description = rawCode.label;
-            if (
-              !code.ruleSetDescriptions.length &&
-              ['RESIDUAL', 'RESIDUAL_AUTO'].includes(rawCode.type)
-            ) {
-              code.ruleSetDescriptions = ['Alle anderen Antworten.'];
-            }
-          }
-        });
-      });
       this.codingSchemeAsText = codingSchemeAsText;
       this.codingVariables = variableCodings;
       this.updateReviewSolution();
