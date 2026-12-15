@@ -61,9 +61,20 @@ zufällig gleichnamiges Modul.
 ### Direktlinks zu Aufgaben (#245)
 
 Die Testheftansicht zeigt die Booklet-ID als Überschrift und im Navigationspfad.
-Testheftwechsel, Aufgabennavigation und Darstellungswerkzeuge sind getrennt
-angeordnet. Auf schmalen Bildschirmen steht der Reviewbereich unter der Aufgabe;
-auf breiten Bildschirmen bleibt seine Breite per Ziehen und Pfeiltasten einstellbar.
+Testheftwechsel, Aufgabennavigation und Darstellungswerkzeuge teilen sich eine
+Leiste. Die Breite des Reviewbereichs lässt sich am linken Rand durch Ziehen
+oder mit den Pfeiltasten ändern. Dabei bleiben der Aufgabe mindestens 60 %
+ihrer Referenzbreite (#244). Bei Fensterbreiten bis einschließlich 960 CSS-Pixeln
+steht der Reviewbereich unter der Aufgabe. In der zweispaltigen Ansicht kann
+„Höhe ausfüllen“ mehr Inhalt sichtbar machen und die Anordnung der Aufgabe ändern.
+
+Nach „Kodierung anzeigen“ lässt sich die Trennlinie über den Kommentaren mit
+Maus, Touch oder den Pfeiltasten nach oben und unten verschieben. Die Kodierung
+erhält 30 bis 70 % der zwischen beiden Bereichen aufteilbaren Höhe.
+Pos1 und Ende wählen die Grenzen, Eingabe oder Doppelklick stellt die
+gleichmäßige Aufteilung wieder her. Beim Aufgabenwechsel im selben Testheft und
+beim Aus- und Einblenden bleibt die Einstellung erhalten. Nach dem Neuladen
+beginnen beide Bereiche wieder mit gleich viel Platz.
 
 In der Testheftansicht bietet „Direktlink zur Aufgabe“ einen Link zur aktuellen
 Aufgabe. Ein normaler Klick kopiert die vollständige Linkadresse und bestätigt

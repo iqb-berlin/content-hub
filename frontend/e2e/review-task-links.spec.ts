@@ -159,14 +159,20 @@ test('scales the review player without changing its viewport or answers', async 
 
   const resizeHandle = page.getByRole('button', { name: 'Breite des Reviewbereichs ändern' });
   for (let step = 0; step < 3; step += 1) await resizeHandle.press('ArrowLeft');
-  await expect(notice).toBeVisible();
-  for (let step = 0; step < 3; step += 1) await resizeHandle.press('ArrowRight');
+  await expect(notice).toBeHidden();
+  await expect(iframe).toBeVisible();
+  const limit = await measure();
+  expect(limit.width / limit.innerWidth).toBeGreaterThanOrEqual(0.6);
+  await resizeHandle.press('ArrowRight');
+  await expect.poll(async () => (await measure()).width).toBeGreaterThan(limit.width);
   await expect(notice).toBeHidden();
   await expect(alternateAnswer).toBeChecked();
 
   await page.setViewportSize({ width: 801, height: 900 });
-  await expect(notice).toBeVisible();
-  await expect(iframe).toBeHidden();
+  await expect(resizeHandle).toBeHidden();
+  await expect(notice).toBeHidden();
+  await expect(iframe).toBeVisible();
+  await expect(alternateAnswer).toBeChecked();
   await hidePanel.click();
   await expect(notice).toBeHidden();
   await expect(alternateAnswer).toBeChecked();
@@ -227,8 +233,9 @@ for (const mode of ['view-all', 'print-ids']) {
     await scrollToTaskEnd(page, taskEnd);
 
     await page.setViewportSize({ width: 801, height: 900 });
-    await expect(notice).toBeVisible();
-    await expect(iframe).toBeHidden();
+    await expect(notice).toBeHidden();
+    await expect(iframe).toBeVisible();
+    await expect(page.locator('.panel-resize-handle')).toBeHidden();
     await hidePanel.click();
     await expect(notice).toBeHidden();
     await expectPosition(page, 1);
@@ -307,6 +314,15 @@ test('pauses single-play audio while the review preview is too small', async ({ 
   await play.click();
   await expect.poll(playingTime).toBeGreaterThan(0);
   await showPanel.click();
+  await expect(notice).toBeHidden();
+  await expect(iframe).toBeVisible();
+  await expect(audio).toHaveJSProperty('paused', false);
+
+  // Simulate a constrained host that overrides the normal layout. The #244
+  // fallback must still pause media if the player really cannot be shown.
+  await page.addStyleTag({
+    content: '.unit-layout.review-mode.with-panel { grid-template-columns: 40% 1fr !important; }',
+  });
   await expect(notice).toBeVisible();
   await expect(iframe).toBeHidden();
   await expect(audio).toHaveJSProperty('paused', true);
@@ -324,7 +340,7 @@ test('pauses single-play audio while the review preview is too small', async ({ 
 test('keeps the review panel resizable and the workspace usable on narrow screens', async ({
   page,
 }, testInfo) => {
-  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(baseUrl);
   await expectPosition(page, 1);
   await expect(page.locator('.workspace-heading h2')).toHaveText(journeyBookletId);
@@ -336,10 +352,10 @@ test('keeps the review panel resizable and the workspace usable on narrow screen
   await expect(handle).toBeVisible();
   const initialWidth = (await panel.boundingBox())!.width;
   await handle.focus();
-  for (let step = 0; step < 6; step += 1) await handle.press('ArrowLeft');
+  for (let step = 0; step < 2; step += 1) await handle.press('ArrowLeft');
   await expect
     .poll(async () => Math.round((await panel.boundingBox())!.width))
-    .toBe(Math.round(initialWidth + 144));
+    .toBe(Math.round(initialWidth + 48));
   const grip = (await handle.boundingBox())!;
   await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
   await page.mouse.down();
@@ -347,7 +363,7 @@ test('keeps the review panel resizable and the workspace usable on narrow screen
   await page.mouse.up();
   await expect
     .poll(async () => Math.round((await panel.boundingBox())!.width))
-    .toBe(Math.round(initialWidth + 204));
+    .toBe(Math.round(initialWidth + 108));
   await page.screenshot({
     path: testInfo.outputPath('review-workspace-desktop.png'),
     fullPage: true,
@@ -364,6 +380,84 @@ test('keeps the review panel resizable and the workspace usable on narrow screen
     path: testInfo.outputPath('review-workspace-mobile.png'),
     fullPage: true,
   });
+});
+
+test('limits the panel width before the task disappears even after resizing the window', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto(baseUrl);
+  await expectPosition(page, 1);
+  const frame = page.locator('app-unit-view iframe');
+  const handle = page.getByRole('button', { name: 'Breite des Reviewbereichs ändern' });
+  const grip = (await handle.boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + 32);
+  await page.mouse.down();
+  await page.mouse.move(grip.x - 350, grip.y + 32, { steps: 6 });
+  await page.mouse.up();
+  const panel = page.locator('.meta-panel.split');
+  await expect.poll(async () => (await panel.boundingBox())!.width).toBeGreaterThan(450);
+  for (const width of [1366, 1280, 1024, 1000, 961, 960, 900, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 720 });
+    await expect
+      .poll(async () => {
+        const current = await measurePlayer(frame);
+        return current.width / current.innerWidth;
+      })
+      .toBeGreaterThanOrEqual(0.6);
+    await expect(frame).toBeVisible();
+    await expect(page.locator('.player-preview-notice')).toBeHidden();
+    await expect(panel).toBeVisible();
+    const box = (await panel.boundingBox())!;
+    const task = (await frame.boundingBox())!;
+    if (width <= 960) {
+      expect(box.y).toBeGreaterThanOrEqual(task.y + task.height);
+      await expect(handle).toBeHidden();
+    } else {
+      expect(box.x).toBeGreaterThanOrEqual(task.x + task.width - 1);
+      await expect(handle).toBeVisible();
+    }
+  }
+});
+
+test('resizes coding and comments independently while retaining drafts and the split', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(baseUrl);
+  await expectPosition(page, 1);
+  const splitter = page.getByRole('separator', { name: 'Höhe der Kodierung ändern' });
+  const editor = page.locator('.new-comment-form textarea');
+  const coding = page.locator('.review-coding-panel');
+  const comments = page.locator('.meta-panel .panel-content');
+  const height = async (element: Locator) => (await element.boundingBox())!.height;
+  await expect(splitter).toHaveCount(0);
+  await editor.fill('Entwurf');
+  await page.getByRole('button', { name: 'Kodierung anzeigen', exact: true }).click();
+  await expect(splitter).toHaveAttribute('aria-valuenow', '50');
+  const start = await height(coding);
+  const grip = (await splitter.boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2 + 140, { steps: 5 });
+  await page.mouse.up();
+  await expect(splitter).toHaveAttribute('aria-valuenow', '70');
+  expect(await height(coding)).toBeGreaterThan(start + 30);
+  expect(await height(comments)).toBeGreaterThan(50);
+  await splitter.press('Home');
+  await expect(splitter).toHaveAttribute('aria-valuenow', '30');
+  expect(await height(coding)).toBeLessThan(start - 30);
+  await expect(editor).toHaveValue('Entwurf');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await splitter.press('ArrowDown');
+  await expect(splitter).toHaveAttribute('aria-valuenow', '35');
+  await expect(editor).toHaveValue('Entwurf');
+  await page.getByRole('button', { name: 'Kodierung ausblenden', exact: true }).click();
+  await expect(splitter).toHaveCount(0);
+  await page.getByRole('button', { name: 'Kodierung anzeigen', exact: true }).click();
+  await expect(splitter).toHaveAttribute('aria-valuenow', '35');
+  await splitter.press('Enter');
+  await expect(splitter).toHaveAttribute('aria-valuenow', '50');
 });
 
 test('keeps all workspace tools inside narrow screens when downloads are enabled', async ({

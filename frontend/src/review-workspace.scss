@@ -241,14 +241,21 @@ app-task-sequence.review-workspace-view {
     max-width: 175px;
   }
   .unit-layout.review-mode.with-panel {
-    grid-template-columns: minmax(0, 1fr) var(--review-panel-width, 360px);
-    gap: 22px;
+    // Match the preview directive's border-free reference width. Leave one
+    // pixel for rounding fractional grid tracks before clientWidth is read.
+    --review-gap: 22px;
+    --review-panel-limit: calc(
+      (100% - 2 * var(--review-player-border-width)) *
+        (1 - var(--review-min-scale)) - var(--review-gap) - 1px
+    );
+    grid-template-columns: minmax(0, 1fr) min(var(--review-panel-width), var(--review-panel-limit));
+    gap: var(--review-gap);
   }
   .unit-embed .unit-layout.review-mode {
+    --review-player-border-width: 1px;
     --review-content-height: max(360px, calc(100dvh - 300px));
   }
   .review-mode .player-container.card {
-    --review-player-border-width: 1px;
     border: var(--review-player-border-width) solid var(--color-border);
     border-radius: 12px;
     box-shadow: 0 3px 12px #00000003;
@@ -382,7 +389,39 @@ app-task-sequence.review-workspace-view {
     height: 30px;
     width: 3px;
     left: 2px;
-    opacity: 0.5;
+    background: var(--color-text-secondary);
+  }
+  .coding-resize-handle {
+    position: relative;
+    flex: 0 0 26px;
+    cursor: row-resize;
+    touch-action: none;
+    user-select: none;
+    color: var(--color-text-secondary);
+    border-radius: 6px;
+    background: linear-gradient(var(--color-border), var(--color-border)) center / 100% 1px
+      no-repeat;
+  }
+  .coding-resize-handle::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 44px;
+    height: 5px;
+    border-block: 2px solid currentColor;
+    border-radius: 1px;
+    background: var(--color-surface);
+  }
+  .coding-resize-handle:hover,
+  .coding-resize-handle:focus-visible,
+  .coding-resize-handle:active {
+    color: var(--color-primary);
+    background-color: color-mix(in srgb, currentColor 8%, var(--color-surface));
+  }
+  .coding-resize-handle:focus-visible {
+    outline: 2px solid currentColor;
   }
   .review-workspace .popup {
     border-radius: 14px;
@@ -420,14 +459,31 @@ app-task-sequence.review-workspace-view {
       justify-content: flex-start;
     }
   }
-  @media (max-width: 800px) {
-    .unit-actions .fill-review-height {
+  @media (max-width: 960px) {
+    .unit-actions .fill-review-height,
+    .meta-panel .panel-resize-handle {
       display: none;
     }
+    .unit-embed .unit-layout.review-mode.with-panel {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 12px;
+    }
+    .review-mode .meta-panel.card.split {
+      position: relative;
+      height: clamp(400px, 80dvh, 780px);
+      max-height: none;
+      top: 0;
+    }
+    .coding-resize-handle {
+      flex-basis: 34px;
+    }
+  }
+  @media (max-width: 800px) {
     .review-workspace .nav-bar {
       flex-direction: column;
       align-items: stretch;
-      gap: 12px;
+      gap: 6px;
+      padding: 6px 8px;
     }
     .review-workspace .sequence-navigation {
       justify-content: space-between;
@@ -439,23 +495,10 @@ app-task-sequence.review-workspace-view {
       flex-wrap: wrap;
       justify-content: center;
       border-top: 1px solid var(--color-border);
-      padding-top: 8px;
-    }
-    .unit-embed .unit-layout.review-mode.with-panel {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .review-mode .meta-panel.card.split {
-      position: relative;
-      height: auto;
-      max-height: none;
-      min-height: 360px;
-      top: 0;
-    }
-    .meta-panel .panel-resize-handle {
-      display: none;
+      padding-top: 2px;
     }
     .workspace-heading h2 {
-      font-size: 22px;
+      font-size: 17px;
       overflow-wrap: anywhere;
     }
     .workspace-heading .booklet-switcher {
@@ -468,20 +511,42 @@ app-task-sequence.review-workspace-view {
     .workspace-heading {
       align-items: flex-start;
       flex-direction: column;
-      gap: 16px;
+      gap: 6px;
+    }
+    .unit-embed .unit-header {
+      gap: 6px;
+    }
+    .unit-header h1 {
+      font-size: 17px;
+    }
+    .review-workspace .sequence-navigation {
+      gap: 5px;
+    }
+    .review-mode .page-nav {
+      margin-top: 6px;
+      gap: 6px;
+    }
+    .review-mode .page-nav .btn {
+      font-size: 12px;
+      padding: 8px 6px;
+    }
+    .review-mode .page-info {
+      font-size: 12px;
     }
     .workspace-heading .booklet-switcher {
-      min-height: 40px;
+      min-height: 36px;
     }
     .unit-actions .btn {
       min-height: 36px;
       font-size: 11px;
+      padding-inline: 5px;
     }
     .unit-actions select {
       max-width: 100%;
     }
     .workspace-actions .btn {
-      padding: 9px 7px;
+      padding: 7px 4px;
+      gap: 4px;
       font-size: 11px;
     }
     .workspace-actions svg {
@@ -495,14 +560,17 @@ app-task-sequence.review-workspace-view {
   body:has(app-task-sequence.review-workspace-view) {
     app-root .app-header {
       height: auto;
-      min-height: 66px;
-      padding: 14px 20px;
-      flex-wrap: wrap;
-      gap: 14px;
+      min-height: 48px;
+      padding: 6px 12px;
+      flex-flow: row wrap;
+      align-items: center;
+      gap: 6px 10px;
     }
     .app-header nav {
+      width: auto;
+      min-width: 0;
       flex-wrap: wrap;
-      gap: 13px;
+      gap: 6px 10px;
     }
     .app-header .logo {
       font-size: 18px;
@@ -512,14 +580,14 @@ app-task-sequence.review-workspace-view {
       border-left: 0;
     }
     app-root .app-main {
-      padding: 20px 18px 0;
+      padding: 6px 12px 0;
     }
   }
 }
 
 // Let wrapped controls and the page navigation take their natural height.
 // On narrow screens the two columns stack and the document scrolls as usual.
-@media (min-width: 801px) {
+@media (width > 960px) {
   body:has(app-task-sequence.review-workspace-view .unit-layout.review-mode) {
     app-root {
       min-height: 100dvh;
