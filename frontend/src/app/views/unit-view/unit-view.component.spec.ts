@@ -2028,6 +2028,77 @@ describe('UnitViewComponent', () => {
       });
     });
 
+    describe('shared grading notes and optional code models', () => {
+      it.each([
+        ['FULL', true],
+        ['COMPACT', false],
+        ['COMPACT', true],
+      ] as const)(
+        'shows rules for all scores in %s (general note repeated on codes: %s)',
+        async (mode, repeated) => {
+          const general = 'Groß- und Kleinschreibung ignorieren.';
+          const manualInstruction = repeated ? general : undefined;
+          const { panel } = await renderCoding(
+            {
+              codeModel: 'MANUAL_AND_RULES',
+              processing: ['IGNORE_CASE'],
+              manualInstruction: general,
+              codes: [
+                {
+                  id: 2,
+                  type: 'FULL_CREDIT',
+                  score: 2,
+                  manualInstruction,
+                  ruleSets: [{ rules: [{ method: 'MATCH', parameters: ['Hund', 'Dackel'] }] }],
+                },
+                {
+                  id: 1,
+                  type: 'PARTIAL_CREDIT',
+                  score: 1,
+                  manualInstruction,
+                  ruleSets: [{ rules: [{ method: 'MATCH', parameters: ['Tier'] }] }],
+                },
+                { id: 0, type: 'RESIDUAL_AUTO', score: 0, manualInstruction },
+              ],
+            },
+            mode,
+          );
+          expect(panel.textContent?.match(/Groß- und Kleinschreibung ignorieren\./g)).toHaveLength(
+            mode === 'FULL' ? 4 : 1,
+          );
+          expect(panel.textContent).toContain('2 Punkte');
+          expect(panel.textContent).toContain('1 Punkt');
+          expect(panel.textContent).toContain('0 Punkte');
+          expect.soft(panel.textContent).toContain('Hund');
+          expect.soft(panel.textContent).toContain('Dackel');
+          expect.soft(panel.textContent).toContain('Tier');
+          expect(panel.textContent).toContain('Alle anderen Antworten.');
+        },
+      );
+
+      it.each(['MANUAL_ONLY', undefined] as const)(
+        'preserves both manual labels with only one code instruction (code model %s)',
+        async (codeModel) => {
+          const { panel } = await renderCoding({
+            codeModel,
+            codes: [
+              { id: 1, score: 1, type: 'FULL_CREDIT' },
+              {
+                id: 0,
+                score: 0,
+                type: 'NO_CREDIT',
+                manualInstruction: 'Wenn die Begründung fehlt.',
+              },
+            ],
+          });
+          expect(panel.textContent).toContain('Wenn die Begründung fehlt.');
+          expect(panel.querySelectorAll('.coding-code')).toHaveLength(2);
+          expect(panel.textContent).toContain('falsch');
+          expect(panel.textContent).toContain('richtig');
+        },
+      );
+    });
+
     it('keeps manual code labels when only a general instruction is provided', async () => {
       const { panel } = await renderCoding({
         codeModel: 'MANUAL_ONLY',

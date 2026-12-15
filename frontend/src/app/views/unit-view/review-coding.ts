@@ -106,7 +106,8 @@ export function reviewCodingText(variables: VariableCodingData[]): ReviewCodingA
   });
 }
 
-// Only group instructions after selecting the visible codes and their rules.
+// Only an instruction specific to one code can replace that code's rules.
+// Shared notes must leave the criteria visible even on the first occurrence.
 function groupInstructions(coding: ReviewCodingAsText, codes: ReviewCodingAsText['codes']) {
   const commonKey = codes[0]?.instructionKey;
   if (
@@ -121,24 +122,28 @@ function groupInstructions(coding: ReviewCodingAsText, codes: ReviewCodingAsText
     };
   }
 
-  const firstCode = new Map<string, string>();
+  const groups = new Map<string, { firstId: string; shared: boolean }>();
+  for (const { instructionKey: key, id } of codes) {
+    if (!key) continue;
+    const group = groups.get(key);
+    if (group) group.shared = true;
+    else groups.set(key, { firstId: id, shared: key === coding.instructionKey });
+  }
+
   const grouped = codes.map((code) => {
-    const key = code.instructionKey;
-    if (!key) return code;
-    const id = firstCode.get(key);
-    if (id === undefined) {
-      firstCode.set(key, code.id);
-      return code;
-    }
+    const group = code.instructionKey && groups.get(code.instructionKey);
+    if (!group) return code;
+    if (!group.shared) return { ...code, ruleSetDescriptions: [] };
+    if (group.firstId === code.id) return code;
     return {
       ...code,
       manualInstructionText: undefined,
-      instructionReference: `Siehe Anweisung zu Code ${id}.`,
+      instructionReference: `Siehe Anweisung zu Code ${group.firstId}.`,
     };
   });
   return {
     manualInstructionText:
-      coding.instructionKey && firstCode.has(coding.instructionKey)
+      coding.instructionKey && groups.has(coding.instructionKey)
         ? undefined
         : coding.manualInstructionText,
     codes: grouped,
@@ -159,17 +164,17 @@ export function compactReviewCoding(
       ? coding.codes.filter((code) => code.codeModel !== 'RULES_ONLY' || code.id === '0')
       : coding.codes;
   const hasInstructions =
-    coding.manualInstructionText || candidates.some((code) => code.manualInstructionText);
+    !!coding.manualInstructionText || candidates.some((code) => code.manualInstructionText);
   const codes = candidates.flatMap((code) => {
     // A general note or another code's instruction cannot explain this code's
     // accepted answers. Keep the fallback for schemes without explicit code types.
     const incorrect =
       code.type === 'NO_CREDIT' || code.type === 'RESIDUAL' || code.type === 'RESIDUAL_AUTO';
     const showRules = showScores || (!hasSolution && (!hasInstructions || !incorrect));
-    const rules = !code.manualInstructionText && showRules ? code.ruleSetDescriptions : [];
+    const rules = showRules ? code.ruleSetDescriptions : [];
     const manual = code.codeModel
       ? code.codeModel !== 'RULES_ONLY'
-      : !!(coding.manualInstructionText || code.description);
+      : hasInstructions || !!code.description;
     const keepLabel = manual && (code.label || code.description);
     if (!showScores && !keepLabel && !code.manualInstructionText && !rules.length) return [];
     return [{ ...code, ruleSetDescriptions: rules }];

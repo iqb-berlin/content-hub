@@ -22,9 +22,12 @@ die Auswertung, der Item-Explorer und die Kommentarziele bleiben unverändert.
 
 Die Anzeige richtet sich nach der einzelnen Kodiervariable. Bei manueller oder
 gemischter Kodierung bleiben die Code-Bezeichnungen auch dann sichtbar, wenn
-Studio nur einen allgemeinen Hinweis enthält. Eine Anweisung zu Code 0 bleibt
-auch bei automatischer Auswertung sichtbar. Bei Teilpunkten erscheinen die
-hinterlegten Punkte und die Anweisung oder Regel je Bewertungsstufe.
+Studio nur einen allgemeinen Hinweis oder eine Anweisung zu einem einzigen Code
+enthält. Fehlt die Angabe zum Kodiermodell, genügt dafür eine solche Anweisung.
+Eine Anweisung zu Code 0 bleibt auch bei automatischer Auswertung sichtbar.
+Bei Teilpunkten erscheinen die hinterlegten Punkte je Bewertungsstufe. Nur
+eine eigene Anweisung für diese Stufe ersetzt die zugehörigen Regeln.
+Bei einem gemeinsamen Hinweis bleiben die Regeln der einzelnen Stufen sichtbar.
 
 Identische Anweisungen erscheinen je Variable einmal. Steht derselbe Hinweis
 bei der Variable und bei allen Codes, erscheint er über den Codes. Teilen sich

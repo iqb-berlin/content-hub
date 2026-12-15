@@ -95,6 +95,65 @@ describe('compact review coding', () => {
     expect(compact.codes[1].description).toBe('Begründung fehlt');
   });
 
+  it('respects an explicit rules-only model even when code 0 has a manual note', () => {
+    const [coding] = reviewCodingText([
+      {
+        id: 'A',
+        sourceType: 'BASE',
+        codeModel: 'RULES_ONLY',
+        codes: [
+          { id: 1, type: 'FULL_CREDIT' },
+          { id: 0, type: 'NO_CREDIT', manualInstruction: 'Begründung fehlt.' },
+        ],
+      },
+    ]);
+    expect(compactReviewCoding(coding, false).codes.map((code) => code.id)).toEqual(['0']);
+  });
+
+  it.each([
+    ['another code', undefined, '<b>Einheit prüfen.</b>'],
+    ['the variable', '<b>Einheit prüfen.</b>', 'Nur die Zahl stimmt.'],
+  ] as const)(
+    'keeps the rules of the first code when it shares a note with %s',
+    (_, general, partial) => {
+      const [coding] = reviewCodingText([
+        {
+          id: 'A',
+          sourceType: 'BASE',
+          codeModel: 'MANUAL_AND_RULES',
+          manualInstruction: general,
+          codes: [
+            {
+              id: 2,
+              type: 'FULL_CREDIT',
+              score: 2,
+              manualInstruction: '<p>Einheit prüfen.</p>',
+              ruleSets: [{ rules: [{ method: 'MATCH', parameters: ['5 cm'] }] }],
+            },
+            {
+              id: 1,
+              type: 'PARTIAL_CREDIT',
+              score: 1,
+              manualInstruction: partial,
+              ruleSets: [{ rules: [{ method: 'MATCH', parameters: ['5'] }] }],
+            },
+            { id: 0, type: 'RESIDUAL_AUTO', score: 0 },
+          ],
+        },
+      ]);
+      const compact = compactReviewCoding(coding, true);
+      expect(compact.codes[0].ruleSetDescriptions[0]).toContain('5 cm');
+      if (general) {
+        expect(compact.codes[1].manualInstructionText).toBe(partial);
+        expect(compact.codes[1].ruleSetDescriptions).toEqual([]);
+      } else {
+        expect(compact.codes[1].instructionReference).toBe('Siehe Anweisung zu Code 2.');
+        expect(compact.codes[1].ruleSetDescriptions[0]).toContain('5');
+      }
+      expect(coding.codes[1].ruleSetDescriptions[0]).toContain('5');
+    },
+  );
+
   it('shows all partial-credit criteria even if the player can display the full answer', () => {
     const [coding] = reviewCodingText([
       {
