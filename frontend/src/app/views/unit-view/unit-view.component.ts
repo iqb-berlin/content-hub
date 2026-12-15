@@ -1539,27 +1539,30 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
         ),
       );
     }
-    const term = this.codingFilterText.trim().toLowerCase();
-    if (!term) return visibleCodings;
+    const filter = this.codingFilterText.trim();
+    if (!filter) return visibleCodings;
+    const normalize = (text: string) =>
+      (this.reviewMode ? text.replace(/\s+/g, ' ') : text).toLowerCase();
+    const term = normalize(filter);
+    const instructionField = this.reviewMode ? 'instructionSearchText' : 'manualInstructionText';
     return visibleCodings.filter((coding) => {
       const searchableText = [
         coding.id,
         coding.label,
         coding.showSolution ? this.solutionReference : undefined,
-        coding.manualInstructionText,
+        coding.manualInstructionText && coding[instructionField],
         ...coding.codes.flatMap((code) => [
           code.id,
           code.label,
           code.description,
-          code.manualInstructionText,
+          code.manualInstructionText && code[instructionField],
           code.instructionReference,
           ...(this.reviewMode ? code.ruleSetDescriptions : []),
         ]),
       ]
         .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-      return searchableText.includes(term);
+        .join(' ');
+      return normalize(searchableText).includes(term);
     });
   }
 
@@ -2184,6 +2187,7 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
         coding = {
           ...coding,
           manualInstructionText: coding.manualInstructionText || source.manualInstructionText,
+          instructionSearchText: coding.instructionSearchText ?? source.instructionSearchText,
           instructionKey: coding.instructionKey || source.instructionKey,
           codes: coding.codes.length ? coding.codes : source.codes,
         };

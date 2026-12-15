@@ -24,6 +24,8 @@ Die Anzeige richtet sich nach der einzelnen Kodiervariable. Bei manueller oder
 gemischter Kodierung bleiben die Code-Bezeichnungen auch dann sichtbar, wenn
 Studio nur einen allgemeinen Hinweis oder eine Anweisung zu einem einzigen Code
 enthält. Fehlt die Angabe zum Kodiermodell, genügt dafür eine solche Anweisung.
+Bei manuell bewerteten Sammelvariablen bleiben die Bezeichnungen auch ohne
+Kodiermodell und ohne Anweisung sichtbar.
 Eine Anweisung zu Code 0 bleibt auch bei automatischer Auswertung sichtbar.
 Bei Teilpunkten erscheinen die hinterlegten Punkte je Bewertungsstufe. Nur
 eine eigene Anweisung für diese Stufe ersetzt die zugehörigen Regeln.
@@ -39,7 +41,9 @@ unterscheidbar, ebenso ein Eintrag „New York“ und zwei Einträge „New“ u
 
 **Siehe Musterlösung** erscheint erst, wenn der Player bereit ist und die Lösung
 für die jeweilige Variable in der aktuellen Ansicht darstellen kann. Die Suche
-findet diesen Verweis. Ausgeblendete Antworten liefern keine Treffer.
+findet diesen Verweis und den sichtbaren Text der Anweisungen auch über
+Formatierungen und geschützte Leerzeichen hinweg. Ausgeblendete Antworten
+liefern keine Treffer.
 Fehlen für eine richtige Antwort eine eigene Anweisung und eine darstellbare
 Lösung, erscheinen die verfügbaren Regeln mit allen Antwortalternativen.
 Ausdrückliche Ausnahmen bleiben neben diesen Regeln auch bei allgemeinen oder

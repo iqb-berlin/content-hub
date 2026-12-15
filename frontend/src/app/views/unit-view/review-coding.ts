@@ -4,6 +4,7 @@ import DOMPurify from 'dompurify';
 
 interface Instruction {
   manualInstructionText?: string;
+  instructionSearchText?: string;
   instructionKey?: string;
 }
 
@@ -32,6 +33,8 @@ function instruction(html?: string): Instruction {
   const richContent = 'img, audio, video, table, a, math, svg';
   if (!fragment.textContent?.trim() && !fragment.querySelector(richContent)) return {};
   fragment.querySelectorAll('br, p, div, li').forEach((el) => el.after(' '));
+  // Capture the readable text before replacing list items and formulas with placeholders.
+  const instructionSearchText = normalizedText(fragment);
   const elements = Array.from(
     fragment.querySelectorAll(`${richContent}, sup, sub, del, s, ol, ul, li`),
   );
@@ -46,6 +49,7 @@ function instruction(html?: string): Instruction {
   });
   return {
     manualInstructionText: html,
+    instructionSearchText,
     instructionKey: JSON.stringify([normalizedText(fragment), ...markup]),
   };
 }
@@ -98,6 +102,8 @@ function ruleDescriptions(code: CodeData, descriptions: string[]): string[] {
 export function reviewCodingText(variables: VariableCodingData[]): ReviewCodingAsText[] {
   return CodingSchemeTextFactory.asText(variables).map((coding, index) => {
     const variable = variables[index];
+    const codeModel =
+      variable.codeModel ?? (variable.sourceType === 'MANUAL' ? 'MANUAL_ONLY' : undefined);
     return {
       ...coding,
       ...instruction(variable.manualInstruction),
@@ -107,7 +113,7 @@ export function reviewCodingText(variables: VariableCodingData[]): ReviewCodingA
           ...code,
           ...instruction(raw.manualInstruction),
           type: raw.type,
-          codeModel: variable.codeModel,
+          codeModel,
           description: raw.label,
           ruleSetDescriptions: ruleDescriptions(raw, code.ruleSetDescriptions ?? []),
         };
@@ -128,6 +134,7 @@ function groupInstructions(coding: ReviewCodingAsText, codes: ReviewCodingAsText
   ) {
     return {
       manualInstructionText: coding.manualInstructionText ?? codes[0].manualInstructionText,
+      instructionSearchText: coding.instructionSearchText ?? codes[0].instructionSearchText,
       codes: codes.map((code) => ({ ...code, manualInstructionText: undefined })),
     };
   }

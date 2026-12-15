@@ -1820,6 +1820,8 @@ describe('UnitViewComponent', () => {
     expect(active.dataset.codingId).toBe('total');
     expect(active.textContent).toContain('Begründung prüfen.');
     expect(active.textContent).not.toContain('Siehe Musterlösung');
+    component.codingFilterText = 'Begründung prüfen.';
+    expect(component.visibleCodingSchemeAsText.map((coding) => coding.id)).toContain('total');
   });
 
   it('keeps the player solution independent of the hidden coding panel', async () => {
@@ -2102,6 +2104,106 @@ describe('UnitViewComponent', () => {
             Array.from(list.querySelectorAll('li'), (item) => item.textContent),
           );
           expect(lists).toEqual([['New York'], ['New', 'York']]);
+        },
+      );
+    });
+
+    describe('manual aggregate labels and searchable instructions', () => {
+      it('searches a shared note once it moves above the codes and ignores HTML attributes', async () => {
+        const manualInstruction = '<b title="Formatierung">Menge</b>&nbsp;prüfen.';
+        const { fixture, panel } = await renderCoding({
+          codeModel: 'MANUAL_ONLY',
+          codes: [
+            { id: 1, type: 'FULL_CREDIT', manualInstruction },
+            { id: 0, type: 'NO_CREDIT', manualInstruction: 'Menge prüfen.' },
+          ],
+        });
+        expect(panel.querySelectorAll('.coding-instruction')).toHaveLength(1);
+        const component = fixture.componentInstance;
+        component.codingFilterText = '  MENGE   prüfen.  ';
+        expect(component.visibleCodingSchemeAsText).toHaveLength(1);
+        component.codingFilterText = 'Formatierung';
+        expect(component.visibleCodingSchemeAsText).toHaveLength(0);
+      });
+
+      it('indexes list entries and superscripts before comparing the markup', async () => {
+        const { fixture } = await renderCoding({
+          codeModel: 'MANUAL_ONLY',
+          manualInstruction: '<ul><li>10<sup>2</sup></li><li>Hundert</li></ul>',
+          codes: [{ id: 1, type: 'FULL_CREDIT' }],
+        });
+        const component = fixture.componentInstance;
+        component.codingFilterText = 'Hundert';
+        expect(component.visibleCodingSchemeAsText).toHaveLength(1);
+        component.codingFilterText = '2';
+        expect(component.visibleCodingSchemeAsText).toHaveLength(1);
+        component.codingFilterText = 'sup';
+        expect(component.visibleCodingSchemeAsText).toHaveLength(0);
+      });
+
+      it.each([
+        ['FULL', undefined, 'Begründung vollständig'],
+        ['COMPACT', 'MANUAL_ONLY', 'Begründung vollständig'],
+        ['COMPACT', undefined, 'Begründung vollständig'],
+        ['COMPACT', undefined, undefined],
+      ] as const)(
+        'keeps both labels of a MANUAL aggregate in %s (code model %s, label %s)',
+        async (reviewCodingMode, codeModel, label) => {
+          const { fixture, component, message } = await playerFixture(twoPages, {
+            variableCodings: [
+              { id: 'FIRST', sourceType: 'BASE', codes: fullCode },
+              { id: 'SECOND', sourceType: 'BASE', codes: fullCode },
+              {
+                id: 'gesamt',
+                sourceType: 'MANUAL',
+                deriveSources: ['FIRST', 'SECOND'],
+                codeModel,
+                codes: [
+                  { id: 1, type: 'FULL_CREDIT', score: 1, label },
+                  { id: 0, type: 'NO_CREDIT', score: 0 },
+                ],
+              },
+            ],
+          });
+          fixture.componentRef.setInput('featureConfigOverride', { reviewCodingMode });
+          component.reviewCodingVisible = true;
+          await message({ type: 'vopReadyNotification' });
+          fixture.detectChanges();
+          await fixture.whenStable();
+          const panel = fixture.nativeElement.querySelector('[data-coding-id="gesamt"]');
+          if (label) expect(panel.textContent).toContain(label);
+          expect(panel.textContent).toContain('richtig');
+          expect(panel.textContent).toContain('falsch');
+        },
+      );
+
+      it.each([
+        ['FULL', '<b>Beide Aspekte</b> nennen.'],
+        ['COMPACT', 'Beide Aspekte nennen.'],
+        ['COMPACT', '<b>Beide Aspekte</b> nennen.'],
+        ['COMPACT', 'Beide&nbsp;Aspekte nennen.'],
+      ] as const)(
+        'finds the visible instruction after grouping repeated notes in %s (%s)',
+        async (mode, manualInstruction) => {
+          const phrase = 'Beide Aspekte nennen.';
+          const { panel, fixture } = await renderCoding(
+            {
+              codeModel: 'MANUAL_ONLY',
+              manualInstruction: phrase,
+              codes: [
+                { id: 1, type: 'FULL_CREDIT', score: 1, manualInstruction },
+                { id: 0, type: 'NO_CREDIT', score: 0, manualInstruction: 'Ein Aspekt fehlt.' },
+              ],
+            },
+            mode,
+          );
+          const content = panel.closest<HTMLElement>('.coding-content')!;
+          const input = content.querySelector<HTMLInputElement>('input[type=search]')!;
+          expect(panel.textContent?.replace(/\s+/g, ' ')).toContain(phrase);
+          input.value = phrase;
+          input.dispatchEvent(new Event('input'));
+          await fixture.whenStable();
+          expect(content.querySelector('[data-coding-id="FIRST"]')).not.toBeNull();
         },
       );
     });
