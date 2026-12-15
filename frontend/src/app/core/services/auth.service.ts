@@ -1,6 +1,15 @@
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpContext, HttpHeaders } from '@angular/common/http';
-import { BehaviorSubject, Observable, firstValueFrom, map, switchMap, tap, throwError } from 'rxjs';
+import {
+  BehaviorSubject,
+  Observable,
+  firstValueFrom,
+  map,
+  of,
+  switchMap,
+  tap,
+  throwError,
+} from 'rxjs';
 import {
   LoginResponse,
   CredentialLoginResponse,
@@ -9,6 +18,7 @@ import {
 } from '../models/api.models';
 import { BYPASS_APP_AUTH } from '../interceptors/auth-context.tokens';
 import { PendingPersonalSessionStorageService } from './pending-personal-session-storage.service';
+import { allowPackageSwitch, PackageSwitchError } from './package-switch-lock';
 
 // A callback opened in another tab cannot use the original tab's PKCE transaction.
 export class OidcLoginStateError extends Error {}
@@ -330,10 +340,17 @@ export class AuthService {
     username: string,
     password: string,
   ): Observable<CredentialLoginResponse> {
+    const previous = this.getToken();
     return this.http
       .post<CredentialLoginResponse>(`${this.API}/credential-login`, { apId, username, password })
       .pipe(
+        switchMap((res) => (this.credentialApId ? allowPackageSwitch(res) : of(res))),
         tap((res) => {
+          if (previous !== this.getToken()) {
+            throw new PackageSwitchError(
+              'Die Anmeldung hat sich geändert. Bitte melden Sie sich erneut an.',
+            );
+          }
           this.switchToCredentialSession();
           this.storeApplicationToken(res.accessToken);
         }),

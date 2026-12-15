@@ -5,6 +5,7 @@ import { installOidcSession } from './oidc-test-session';
 test.use({ actionTimeout: 15_000 });
 
 const credentialAp = '10000000-0000-4000-8000-000000000001';
+const switchAp = '10000000-0000-4000-8000-000000000008';
 const unitAp = '10000000-0000-4000-8000-000000000303';
 const managerId = '10000000-0000-4000-8000-000000000002';
 const explorerAps: Record<string, string> = {
@@ -392,10 +393,72 @@ test('an expired package login can be renewed directly from the overview', async
   await expect(page.getByRole('heading', { name: 'Browser E2E AP', exact: true })).toBeVisible();
 });
 
+async function openSwitchDialog(page: Page) {
+  await page
+    .locator('.ap-card')
+    .filter({ hasText: 'Browser Wechselpaket' })
+    .getByRole('button', { name: 'Zu diesem Paket wechseln' })
+    .click();
+  return page.getByRole('dialog', { name: /Browser Wechselpaket/ });
+}
+
+test('package switch waits for an unsent unit comment in another tab', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/');
+  await loginToFirstPackage(page);
+  const task = `/view/${credentialAp}/unit/u1`;
+  await page.goto(task);
+  await page.getByRole('button', { name: /Kommentare \(/ }).click();
+  const editor = page.getByPlaceholder(/Kommentar zur Aufgabe/);
+  await editor.fill('Noch nicht abgeschickt');
+  const other = await context.newPage();
+  await other.goto('/#pakete');
+  const dialog = await openSwitchDialog(other);
+  await dialog.getByLabel('Benutzername').fill('switch-reviewer');
+  await dialog.getByLabel('Kennwort').fill('Reviewer-E2E-123!');
+  const submit = dialog.getByRole('button', { name: 'Anmelden und wechseln' });
+  await submit.click();
+  await expect(dialog.getByRole('alert')).toContainText('anderen Tab');
+
+  await page.bringToFront();
+  const poll = await page.waitForResponse(
+    (response) => response.url().includes(`/api/ap/${credentialAp}/review/comments?`),
+    { timeout: 15_000 },
+  );
+  expect([200, 304]).toContain(poll.status());
+  await expect(page).toHaveURL(task);
+  await expect(editor).toHaveValue('Noch nicht abgeschickt');
+  await expect(page.locator('app-package-switch-link')).toContainText('Browser E2E AP');
+  await editor.clear();
+  await other.bringToFront();
+  await submit.click();
+  await expect(other).toHaveURL('/view/' + switchAp);
+});
+
+test('logout in another tab closes the package switch dialog and forgets its inputs', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/');
+  await loginToFirstPackage(page);
+  const other = await context.newPage();
+  await other.goto('/#pakete');
+  const dialog = await openSwitchDialog(other);
+  await dialog.getByLabel('Benutzername').fill('switch-reviewer');
+  await dialog.getByLabel('Kennwort').fill('Reviewer-E2E-123!');
+  await page.getByRole('button', { name: 'Abmelden' }).click();
+  await expect(other.locator('dialog[open]')).toHaveCount(0);
+  const target = other.locator('.ap-card').filter({ hasText: 'Browser Wechselpaket' });
+  await target.getByRole('button', { name: /Anmelden/ }).click();
+  await expect(target.getByLabel('Benutzername')).toHaveValue('');
+  await expect(target.getByLabel('Kennwort')).toHaveValue('');
+});
+
 test('package switch preserves the original login until the target accepts its own credentials', async ({
   page,
 }) => {
-  const target = '10000000-0000-4000-8000-000000000008';
   const token = () => page.evaluate(() => localStorage.getItem('ch_token'));
   await page.goto('/');
   await expect(page.getByRole('link', { name: 'Mit Content-Hub-Konto anmelden' })).toBeVisible();
@@ -403,12 +466,7 @@ test('package switch preserves the original login until the target accepts its o
   const old = await token();
   await page.getByRole('link', { name: 'Paket wechseln' }).click();
   await expect(first).toContainText('Hier angemeldet');
-  const change = page
-    .locator('.ap-card')
-    .filter({ hasText: 'Browser Wechselpaket' })
-    .getByRole('button', { name: 'Zu diesem Paket wechseln' });
-  await change.click();
-  const dialog = page.getByRole('dialog', { name: /Browser Wechselpaket/ });
+  const dialog = await openSwitchDialog(page);
   await dialog.getByLabel('Benutzername').fill('e2e-reviewer');
   await dialog.getByLabel('Kennwort').fill('Reviewer-E2E-123!');
   await dialog.getByRole('button', { name: 'Anmelden und wechseln' }).click();
@@ -417,12 +475,12 @@ test('package switch preserves the original login until the target accepts its o
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   expect(await token()).toBe(old);
-  await change.click();
+  await openSwitchDialog(page);
   await expect(dialog.getByLabel('Kennwort')).toHaveValue('');
   await dialog.getByLabel('Benutzername').fill('switch-reviewer');
   await dialog.getByLabel('Kennwort').fill('Reviewer-E2E-123!');
   await dialog.getByRole('button', { name: 'Anmelden und wechseln' }).click();
-  await expect(page).toHaveURL('/view/' + target);
+  await expect(page).toHaveURL('/view/' + switchAp);
   await page.reload();
   await expect(page.locator('app-package-switch-link')).toContainText('Browser Wechselpaket');
   const current = await token();

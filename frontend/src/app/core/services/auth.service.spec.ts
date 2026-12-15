@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { of, throwError } from 'rxjs';
+import { firstValueFrom, of, Subject, throwError } from 'rxjs';
 import { AuthService } from './auth.service';
 import type { CredentialLoginResponse, UserProfile } from '../models/api.models';
 import { PendingPersonalSessionStorageService } from './pending-personal-session-storage.service';
@@ -255,6 +255,10 @@ describe('AuthService', () => {
 
   describe('credentialLogin', () => {
     it('keeps the active package on failure and changes it only after successful login', () => {
+      vi.stubGlobal(
+        'confirm',
+        vi.fn(() => true),
+      );
       const first = createJwt('a', 'credential', 'ap1');
       localStorage.setItem('ch_token', first);
       httpClientMock.post.mockReturnValueOnce(throwError(() => ({ status: 401 })));
@@ -266,6 +270,57 @@ describe('AuthService', () => {
       );
       service.credentialLogin('ap2', 'reader', 'correct').subscribe();
       expect(service.credentialApId).toBe('ap2');
+    });
+
+    it('never replaces the shared session while another tab holds comment drafts', async () => {
+      const request = vi.fn(async (_name, _options, commit) => commit(null));
+      vi.stubGlobal('navigator', { locks: { request } });
+      localStorage.setItem('ch_token', createJwt('a', 'credential', 'ap1'));
+      httpClientMock.post.mockReturnValue(of({ accessToken: createJwt('b', 'credential', 'ap2') }));
+      const login = () => firstValueFrom(service.credentialLogin('ap2', 'reader', 'correct'));
+
+      await expect(login()).rejects.toThrow('anderen Tab');
+      expect(service.credentialApId).toBe('ap1');
+      expect(broadcastChannelMock.postMessage).not.toHaveBeenCalled();
+      expect(request).toHaveBeenCalledWith(
+        expect.any(String),
+        { ifAvailable: true },
+        expect.any(Function),
+      );
+
+      request.mockImplementationOnce(async (_name, _options, commit) => commit({}));
+      await login();
+      expect(service.credentialApId).toBe('ap2');
+    });
+
+    it('asks before switching if the browser cannot check other tabs', async () => {
+      vi.stubGlobal('navigator', {});
+      vi.stubGlobal(
+        'confirm',
+        vi.fn(() => false),
+      );
+      localStorage.setItem('ch_token', createJwt('a', 'credential', 'ap1'));
+      httpClientMock.post.mockReturnValue(of({ accessToken: createJwt('b', 'credential', 'ap2') }));
+      await expect(
+        firstValueFrom(service.credentialLogin('ap2', 'reader', 'correct')),
+      ).rejects.toThrow('abgebrochen');
+      expect(window.confirm).toHaveBeenCalledOnce();
+      expect(service.credentialApId).toBe('ap1');
+    });
+
+    it('does not undo a logout in another tab when a late login response arrives', async () => {
+      localStorage.setItem('ch_token', createJwt('a', 'credential', 'ap1'));
+      const response = new Subject<CredentialLoginResponse>();
+      httpClientMock.post.mockReturnValue(response);
+      const login = firstValueFrom(service.credentialLogin('ap2', 'reader', 'correct'));
+      localStorage.removeItem('ch_token');
+      response.next({
+        accessToken: createJwt('b', 'credential', 'ap2'),
+        apId: 'ap2',
+        username: 'reader',
+      });
+      await expect(login).rejects.toThrow('geändert');
+      expect(service.getToken()).toBeNull();
     });
 
     it('only treats package credentials as a package session', () => {

@@ -1,7 +1,8 @@
-import { Component, OnInit, OnDestroy } from '@angular/core';
+import { AfterViewChecked, Component, OnInit, OnDestroy, ViewChild } from '@angular/core';
 import { PackageSwitchLinkComponent } from './shared/components/package-switch-link.component';
 import { RouterOutlet, RouterLink, Router } from '@angular/router';
 import { AuthService } from './core/services/auth.service';
+import { holdPackageDraftLock } from './core/services/package-switch-lock';
 import { ApiService } from './core/services/api.service';
 import { applyLanguage, applyTheme } from './core/utils/app-settings.util';
 import { forkJoin } from 'rxjs';
@@ -200,7 +201,9 @@ import { BuildVersion } from './core/models/api.models';
     `,
   ],
 })
-export class AppComponent implements OnInit, OnDestroy {
+export class AppComponent implements OnInit, AfterViewChecked, OnDestroy {
+  @ViewChild(RouterOutlet) private outlet?: RouterOutlet;
+  private releaseDraftLock?: () => void;
   buildVersion: BuildVersion | null = null;
   versionMismatch = false;
   versionTitle = '';
@@ -267,7 +270,20 @@ export class AppComponent implements OnInit, OnDestroy {
     });
   }
 
+  ngAfterViewChecked() {
+    // Use the same route-level state as the guards, including hidden editors.
+    const view = this.outlet?.isActivated ? this.outlet.component : null;
+    const pending = view && 'hasPendingComments' in view && view.hasPendingComments;
+    if (pending && this.auth.credentialApId && navigator.locks) {
+      this.releaseDraftLock ??= holdPackageDraftLock();
+    } else if (this.releaseDraftLock) {
+      this.releaseDraftLock();
+      this.releaseDraftLock = undefined;
+    }
+  }
+
   ngOnDestroy() {
+    this.releaseDraftLock?.();
     window.removeEventListener(
       'ch-settings-updated',
       this.settingsUpdatedListener as EventListener,

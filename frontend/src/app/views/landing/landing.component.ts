@@ -1,10 +1,19 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, OnInit, AfterViewInit, OnDestroy, ElementRef, ViewChild } from '@angular/core';
+import {
+  Component,
+  OnInit,
+  AfterViewInit,
+  OnDestroy,
+  ElementRef,
+  HostListener,
+  ViewChild,
+} from '@angular/core';
 import { RouterLink, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { forkJoin, map, Subscription } from 'rxjs';
 import { ApiService } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
+import { PackageSwitchError } from '../../core/services/package-switch-lock';
 import { PublicAp, Ap } from '../../core/models/api.models';
 import { renderMarkdownContent } from '../../core/utils/markdown.util';
 
@@ -492,6 +501,16 @@ export class LandingComponent implements OnInit, AfterViewInit, OnDestroy {
     if (!this.loginLoading) this.cancelLogin();
   }
 
+  @HostListener('window:storage', ['$event'])
+  onSessionChange(event: StorageEvent) {
+    if (event.key !== 'ch_token' && event.key !== null) return;
+    // The form belongs to the previous session, including any pending login response.
+    this.loginRequest?.unsubscribe();
+    this.cancelLogin();
+    clearTimeout(this.expiryTimer);
+    this.checkPackageExpiry();
+  }
+
   aps: PublicAp[] = [];
   landingHtml: string | null = null;
   imprintHtml: string | null = null;
@@ -621,9 +640,11 @@ export class LandingComponent implements OnInit, AfterViewInit, OnDestroy {
         },
         error: (err) => {
           this.loginError =
-            err.status === 401
-              ? 'Anmeldung fehlgeschlagen. Bitte prüfen Sie die Zugangsdaten für dieses Paket.'
-              : err.error?.message || 'Anmeldung fehlgeschlagen';
+            err instanceof PackageSwitchError
+              ? err.message
+              : err.status === 401
+                ? 'Anmeldung fehlgeschlagen. Bitte prüfen Sie die Zugangsdaten für dieses Paket.'
+                : err.error?.message || 'Anmeldung fehlgeschlagen';
           this.loginLoading = false;
         },
       });

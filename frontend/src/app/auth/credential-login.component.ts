@@ -2,6 +2,7 @@ import { Component, OnInit } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../core/services/auth.service';
+import { PackageSwitchError } from '../core/services/package-switch-lock';
 
 @Component({
   selector: 'app-credential-login',
@@ -76,7 +77,10 @@ export class CredentialLoginComponent implements OnInit {
         this.loading = false;
       },
       error: (err) => {
-        this.error = err.error?.message || 'Anmeldung fehlgeschlagen';
+        this.error =
+          err instanceof PackageSwitchError
+            ? err.message
+            : err.error?.message || 'Anmeldung fehlgeschlagen';
         this.loading = false;
       },
     });

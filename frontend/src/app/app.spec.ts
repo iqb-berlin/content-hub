@@ -1,8 +1,44 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { of } from 'rxjs';
 import { AppComponent } from './app';
 
 describe('AppComponent', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('holds a single shared lock until the last draft is cleared or the view is left', async () => {
+    const request = vi.fn((_name, _options, hold) => hold());
+    vi.stubGlobal('navigator', { locks: { request } });
+    const auth = { credentialApId: null as string | null };
+    const component = new AppComponent(auth as any, {} as any, {} as any);
+    const view = { hasPendingComments: true };
+    const outlet = { isActivated: true, component: view };
+    Object.assign(component, { outlet });
+    component.ngAfterViewChecked();
+    expect(request).not.toHaveBeenCalled();
+
+    auth.credentialApId = 'a';
+    component.ngAfterViewChecked();
+    component.ngAfterViewChecked();
+    expect(request).toHaveBeenCalledOnce();
+    expect(request).toHaveBeenCalledWith(
+      expect.any(String),
+      { mode: 'shared' },
+      expect.any(Function),
+    );
+    view.hasPendingComments = false;
+    component.ngAfterViewChecked();
+    await expect(request.mock.results[0].value).resolves.toBeUndefined();
+
+    view.hasPendingComments = true;
+    component.ngAfterViewChecked();
+    outlet.isActivated = false;
+    component.ngAfterViewChecked();
+    await expect(request.mock.results[1].value).resolves.toBeUndefined();
+    component.ngOnDestroy();
+  });
+
   it('logs out credential sessions before navigating home', async () => {
     const calls: string[] = [];
     const auth = {

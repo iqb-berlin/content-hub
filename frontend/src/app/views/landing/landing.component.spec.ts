@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { LandingComponent } from './landing.component';
 
 function createComponent(options?: {
@@ -29,6 +29,7 @@ function createComponent(options?: {
   const authService = {
     credentialSessionRemainingMs: null as number | null,
     clearSession: vi.fn(),
+    credentialLogin: vi.fn(),
     isAdmin: false,
     isLoggedIn: false,
     hasApRole: vi.fn(() => false),
@@ -86,6 +87,32 @@ describe('LandingComponent', () => {
     expect(component.switchTarget).toBeNull();
     expect(component.loginApId).toBe('b');
     component.ngOnDestroy();
+  });
+
+  it('cancels a pending switch and clears the form only for session changes in another tab', () => {
+    const { component, authService } = createComponent();
+    const response = new Subject<void>();
+    authService.credentialLogin.mockReturnValue(response);
+    const dialog = document.createElement('dialog');
+    dialog.showModal = vi.fn();
+    dialog.close = vi.fn();
+    component.switchDialog = { nativeElement: dialog };
+    component.openSwitch({ id: 'b', name: 'B', accessModel: 'CREDENTIALS_LIST' });
+    component.loginUsername = 'reader';
+    component.loginPassword = 'password';
+    component.onLoginSubmit('b');
+
+    component.onSessionChange(new StorageEvent('storage', { key: 'theme' }));
+    expect(response.observed).toBe(true);
+    expect(dialog.close).not.toHaveBeenCalled();
+    component.onSessionChange(new StorageEvent('storage', { key: 'ch_token' }));
+    expect(response.observed).toBe(false);
+    expect(dialog.close).toHaveBeenCalledOnce();
+    expect(component.switchTarget).toBeNull();
+    expect(component.loginApId).toBeNull();
+    expect(component.loginLoading).toBe(false);
+    expect(component.loginUsername).toBe('');
+    expect(component.loginPassword).toBe('');
   });
 
   it('stops the package expiry timer when leaving the overview', () => {
