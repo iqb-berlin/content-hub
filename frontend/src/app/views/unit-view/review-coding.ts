@@ -1,5 +1,11 @@
 import { CodingAsText, CodingSchemeTextFactory, ToTextFactory } from '@iqb/responses';
-import type { CodeData, CodeType, RuleSet, VariableCodingData } from '@iqbspecs/coding-scheme';
+import type {
+  CodeData,
+  CodeType,
+  CodingRule,
+  RuleSet,
+  VariableCodingData,
+} from '@iqbspecs/coding-scheme';
 import DOMPurify from 'dompurify';
 
 interface Instruction {
@@ -16,7 +22,7 @@ export type ReviewCodingAsText = Omit<CodingAsText, 'codes'> &
         description?: string;
         type?: CodeType;
         codeModel?: VariableCodingData['codeModel'];
-        manualFallbackRules?: string[];
+        compactRules: string[];
         instructionReference?: string;
       })[];
     showSolution?: boolean;
@@ -39,13 +45,14 @@ function hasVisibleText(node: Node): boolean {
   return !!node.textContent?.replace(/\p{Default_Ignorable_Code_Point}/gu, '').trim();
 }
 
-// Studio can store an inline formula without any rendered child nodes. Angular
-// removes data attributes from innerHTML, so supply the formula as text first.
-function fillMissingFormulas(fragment: DocumentFragment, html: string): string {
+// Studio may include cached KaTeX MathML. Angular would flatten the numerator,
+// denominator and annotation into one string. Use the same source for display,
+// search and comparison regardless of whether that cache is present.
+function normalizeFormulas(fragment: DocumentFragment, html: string): string {
   let changed = false;
   for (const formula of fragment.querySelectorAll(formulaSelector)) {
     const latex = formula.getAttribute('data-latex')?.trim();
-    if (!latex || hasVisibleText(formula)) continue;
+    if (!latex || (hasVisibleText(formula) && !formula.querySelector('math, .katex'))) continue;
     formula.textContent = latex;
     changed = true;
   }
@@ -60,7 +67,7 @@ function fillMissingFormulas(fragment: DocumentFragment, html: string): string {
 function instruction(html?: string): Instruction {
   if (typeof html !== 'string' || !html.trim()) return { hasManualInstruction: false };
   const fragment = DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true });
-  const manualInstructionText = fillMissingFormulas(fragment, html);
+  const manualInstructionText = normalizeFormulas(fragment, html);
   const richContent = 'img, audio, video, table, a, math, svg';
   if (!hasVisibleText(fragment) && !fragment.querySelector('img, audio, video, math, svg'))
     return { hasManualInstruction: false };
@@ -97,7 +104,7 @@ function isResidual(type: CodeType | undefined): boolean {
   return type === 'RESIDUAL' || type === 'RESIDUAL_AUTO';
 }
 
-function describeConditions(set: RuleSet, conditions: string[]): string {
+function describeConditions(set: RuleSet, conditions: string[], sorted: boolean): string {
   const { valueArrayPos, ruleOperatorAnd } = set;
   const joined = conditions.join(ruleOperatorAnd ? ' UND ' : ' ODER ');
   // @iqb/responses 5.2 checks every rule on the same member for ANY_OPEN
@@ -114,65 +121,83 @@ function describeConditions(set: RuleSet, conditions: string[]): string {
       return `Für die Summe der Listeneinträge gilt ${joined}`;
     case 'LENGTH':
       return `Für die Anzahl der Listeneinträge gilt ${joined}`;
-    default:
-      return typeof valueArrayPos === 'number' && valueArrayPos >= 0
-        ? `Für den ${valueArrayPos + 1}. Listeneintrag gilt ${joined}`
-        : joined;
+    default: {
+      if (typeof valueArrayPos !== 'number' || valueArrayPos < 0) return joined;
+      // If the position is absent, responses 5.2 evaluates each rule against
+      // the entire array. Different rules may match different entries.
+      const position = `${valueArrayPos + 1}. Listeneintrag${sorted ? ' nach dem Sortieren' : ''}`;
+      const description = `Für den ${position} gilt ${joined}`;
+      if (valueArrayPos === 0) return description;
+      return conditions.length === 1
+        ? `${description}. Fehlt diese Position, genügt ein Treffer an beliebiger Stelle.`
+        : `${description}. Fehlt diese Position, können verschiedene Einträge die einzelnen Bedingungen erfüllen.`;
+    }
   }
 }
 
-function ruleDescriptions(code: CodeData, descriptions: string[]): string[] {
-  if (isResidual(code.type)) return ['Alle anderen Antworten.'];
-  // The text renderer in @iqb/responses 5.2 reads only the first MATCH parameter.
-  // The scorer accepts alternatives both as separate parameters and on separate lines.
-  return (code.ruleSets ?? []).map((set, index) => {
-    const rules = set.rules ?? [];
-    const alternatives = rules.map((rule) =>
-      ['MATCH', 'MATCH_REGEX', 'NUMERIC_MATCH'].includes(rule.method)
-        ? rule.parameters?.flatMap((value) => String(value).split(/\r?\n/))
-        : undefined,
-    );
-    const hasAlternatives = alternatives.some((values) => values && values.length > 1);
-    if (!rules.length || (set.valueArrayPos === undefined && !hasAlternatives)) {
-      return descriptions[index];
-    }
-    const conditions = rules.map((rule, i) => {
-      const values = alternatives[i];
-      if (rule.method === 'MATCH' && values?.length && rule.fragment === undefined) {
-        const answers = values.map((value) => "'" + value + "'").join(' oder ');
-        return values.length > 1 && rules.length > 1 ? '(' + answers + ')' : answers;
-      }
-      const variants = values?.length
-        ? values.map((value) => ({ ...rule, parameters: [value] }))
-        : [rule];
-      const parts = variants.map(
-        (variant) =>
-          ToTextFactory.codeAsText({
-            ...code,
-            ruleSets: [{ rules: [variant] }],
-          }).ruleSetDescriptions[0],
-      );
-      const text = parts.join(' oder ');
-      return parts.length > 1 && rules.length > 1 ? '(' + text + ')' : text;
-    });
-    return describeConditions(set, conditions);
-  });
+// The text renderer in @iqb/responses 5.2 reads only the first MATCH parameter.
+// The scorer accepts alternatives both as separate parameters and on separate lines.
+function alternatives(rule: CodingRule): string[] | undefined {
+  if (!['MATCH', 'MATCH_REGEX', 'NUMERIC_MATCH'].includes(rule.method)) return undefined;
+  return rule.parameters?.flatMap((value) => String(value).split(/\r?\n/)) ?? [];
 }
 
-// Studio initializes a manual code with an empty MATCH. Keep genuine rules
-// for the fallback without displaying diagnostics about placeholder sets.
-function manualFallbackRules(code: CodeData, descriptions: string[]): string[] {
-  if (isResidual(code.type)) return descriptions;
-  return descriptions.filter((_, index) =>
-    code.ruleSets?.[index]?.rules?.some(
-      (rule) => rule.method !== 'MATCH' || rule.parameters?.some((value) => value !== ''),
-    ),
-  );
+function describeRule(code: CodeData, rule: CodingRule, values: string[] | undefined): string {
+  const format = (variant: CodingRule) =>
+    ToTextFactory.codeAsText({ ...code, ruleSets: [{ rules: [variant] }] }).ruleSetDescriptions[0];
+  if (!values?.length && rule.method !== 'MATCH') return format(rule);
+
+  // An empty MATCH is a Studio placeholder. An empty regular expression,
+  // however, matches every non-empty input. Preserve literal spaces in both.
+  const parts: string[] = [];
+  for (const value of values ?? []) {
+    if (rule.method === 'MATCH' && value === '') continue;
+    if (rule.method === 'MATCH_REGEX' && value === '') {
+      const fragment =
+        typeof rule.fragment === 'number' && rule.fragment >= 0
+          ? ` in Fragment ${rule.fragment + 1}`
+          : '';
+      parts.push(`Jeder nicht leere Text${fragment} passt (leerer regulärer Ausdruck)`);
+    } else if (rule.method === 'MATCH' && rule.fragment === undefined) {
+      parts.push("'" + value + "'");
+    } else {
+      parts.push(format({ ...rule, parameters: [value] }));
+    }
+  }
+  return parts.join(' oder ');
+}
+
+function ruleDescriptions(code: CodeData, original: string[], sorted: boolean) {
+  if (isResidual(code.type)) {
+    const rules = ['Alle anderen Antworten.'];
+    return { ruleSetDescriptions: rules, compactRules: rules };
+  }
+
+  const descriptions = (code.ruleSets ?? []).map((set, index) => {
+    const rules = set.rules ?? [];
+    if (!rules.length) return undefined;
+    const values = rules.map(alternatives);
+    const needsExpansion = values.some((items) => items && (items.length !== 1 || items[0] === ''));
+    if (set.valueArrayPos === undefined && !needsExpansion) return original[index];
+    const conditions = rules
+      .map((rule, i) => {
+        const text = describeRule(code, rule, values[i]);
+        return (values[i]?.length ?? 0) > 1 && rules.length > 1 && text ? '(' + text + ')' : text;
+      })
+      .filter(Boolean);
+    return conditions.length ? describeConditions(set, conditions, sorted) : undefined;
+  });
+  // Keep the original diagnostics for placeholder sets in the full view only.
+  return {
+    ruleSetDescriptions: descriptions.map((text, index) => text ?? original[index]),
+    compactRules: descriptions.filter((text) => text !== undefined),
+  };
 }
 
 export function reviewCodingText(variables: VariableCodingData[]): ReviewCodingAsText[] {
   return CodingSchemeTextFactory.asText(variables).map((coding, index) => {
     const variable = variables[index];
+    const sorted = variable.processing?.includes('SORT_ARRAY') === true;
     const codeModel =
       variable.codeModel ?? (variable.sourceType === 'MANUAL' ? 'MANUAL_ONLY' : undefined);
     return {
@@ -180,16 +205,13 @@ export function reviewCodingText(variables: VariableCodingData[]): ReviewCodingA
       ...instruction(variable.manualInstruction),
       codes: coding.codes.map((code, codeIndex) => {
         const raw = variable.codes![codeIndex];
-        const descriptions = ruleDescriptions(raw, code.ruleSetDescriptions ?? []);
         return {
           ...code,
           ...instruction(raw.manualInstruction),
           type: raw.type,
           codeModel,
           description: raw.label,
-          ruleSetDescriptions: descriptions,
-          manualFallbackRules:
-            codeModel === 'MANUAL_ONLY' ? manualFallbackRules(raw, descriptions) : undefined,
+          ...ruleDescriptions(raw, code.ruleSetDescriptions ?? [], sorted),
         };
       }),
     };
@@ -226,7 +248,8 @@ function groupInstructions(coding: ReviewCodingAsText, codes: ReviewCodingAsText
     if (!group) return code;
     // A note cannot replace an automatic rule or an explicit exclusion.
     const automatic = code.codeModel === 'RULES_ONLY' && !isResidual(code.type);
-    if (!group.shared && !automatic && code.type !== 'NO_CREDIT') {
+    const exclusion = code.type === 'NO_CREDIT' || (!isResidual(code.type) && code.score === 0);
+    if (!group.shared && !automatic && !exclusion) {
       return { ...code, ruleSetDescriptions: [] };
     }
     if (group.firstId === code.id) return code;
@@ -246,8 +269,17 @@ function groupInstructions(coding: ReviewCodingAsText, codes: ReviewCodingAsText
 }
 
 function effectiveScore(code: ReviewCodingAsText['codes'][number]): number {
-  // The scorer awards zero when the automatic residual omits its score.
-  return code.type === 'RESIDUAL_AUTO' && code.id !== 'INVALID' ? (code.score ?? 0) : code.score;
+  // A matched code and the automatic residual both default to zero. Do not
+  // invent scores for status codes or manual instructions without rules.
+  if (
+    code.id === 'INVALID' ||
+    code.id === 'INTENDED_INCOMPLETE' ||
+    code.type === 'INTENDED_INCOMPLETE'
+  )
+    return code.score;
+  const scored =
+    code.type === 'RESIDUAL_AUTO' || (!isResidual(code.type) && code.compactRules.length > 0);
+  return scored ? (code.score ?? 0) : code.score;
 }
 
 // Project only after resolving item-specific source instructions and the combined
@@ -267,7 +299,7 @@ export function compactReviewCoding(
     !!coding.manualInstructionText || candidates.some((code) => code.manualInstructionText);
   const codes = candidates.flatMap((code) => {
     const showRules = showScores || (!hasSolution && (!hasInstructions || !isResidual(code.type)));
-    const rules = showRules ? (code.manualFallbackRules ?? code.ruleSetDescriptions) : [];
+    const rules = showRules ? code.compactRules : [];
     const manual = code.codeModel
       ? code.codeModel !== 'RULES_ONLY'
       : hasInstructions || !!code.description;

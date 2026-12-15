@@ -1887,6 +1887,206 @@ describe('UnitViewComponent', () => {
       return { panel, solution, message, fixture };
     }
 
+    describe('compact review edge cases (#310)', () => {
+      const match = (answer: string, valueArrayPos?: number) => ({
+        rules: [{ method: 'MATCH' as const, parameters: [answer] }],
+        ...(valueArrayPos === undefined ? {} : { valueArrayPos }),
+      });
+      const base = { id: 'FIRST', sourceType: 'BASE', codeModel: 'RULES_ONLY' } as const;
+      const residual = { id: 0, type: 'RESIDUAL_AUTO', score: 0 } as const;
+      const score = (variable: VariableCodingData, value: string | string[]) =>
+        CodingSchemeFactory.code(
+          [{ id: variable.id, value, status: 'VALUE_CHANGED' }],
+          [variable],
+        )[0];
+
+      it.each(['PARTIAL_CREDIT', 'UNSET'] as const)(
+        'keeps the complete 0/1/2 scale with %s and an implicit zero on NO_CREDIT',
+        async (type) => {
+          const variable: VariableCodingData = {
+            ...base,
+            codes: [
+              { id: 2, type: 'FULL_CREDIT', score: 2, ruleSets: [match('Hund')] },
+              { id: 1, type, label: 'Oberbegriff', score: 1, ruleSets: [match('Tier')] },
+              { id: 0, type: 'NO_CREDIT', ruleSets: [match('Baum')] },
+            ],
+          };
+          expect(['Hund', 'Tier', 'Baum'].map((value) => score(variable, value).score)).toEqual([
+            2, 1, 0,
+          ]);
+          const { panel } = await renderCoding(variable);
+          expect.soft(panel.textContent).toContain('Tier');
+          expect(Array.from(panel.querySelectorAll('.coding-score'), (s) => s.textContent)).toEqual(
+            ['(2 Punkte)', '(1 Punkt)', '(0 Punkte)'],
+          );
+        },
+      );
+
+      it('keeps a labelled zero-point exception before a broader positive rule', async () => {
+        const variable: VariableCodingData = {
+          ...base,
+          codeModel: 'MANUAL_AND_RULES',
+          codes: [
+            {
+              id: 0,
+              type: 'UNSET',
+              label: 'Beispiel',
+              score: 0,
+              manualInstruction: 'Beispiel aus der Aufgabe ablehnen.',
+              ruleSets: [match('Berlin')],
+            },
+            {
+              id: 1,
+              type: 'FULL_CREDIT',
+              score: 1,
+              ruleSets: [{ rules: [{ method: 'MATCH_REGEX', parameters: ['^B.+'] }] }],
+            },
+            { ...residual, id: 9 },
+          ],
+        };
+        expect(['Berlin', 'Bonn'].map((value) => score(variable, value).score)).toEqual([0, 1]);
+        const { panel } = await renderCoding(variable);
+        expect(panel.textContent).toContain('^B.+');
+        expect(panel.textContent).toContain('Berlin');
+      });
+
+      it('does not present a trailing blank MATCH line as another accepted answer', async () => {
+        const variable: VariableCodingData = {
+          ...base,
+          codes: [
+            { id: 1, type: 'FULL_CREDIT', score: 1, ruleSets: [match('Mo\nMontag\n')] },
+            residual,
+          ],
+        };
+        expect(score(variable, '').status).toBe('INVALID');
+        expect(score(variable, 'Montag').score).toBe(1);
+        const { panel } = await renderCoding(variable);
+        expect(panel.textContent).toContain('Montag');
+        expect(panel.textContent).not.toContain("oder ''");
+      });
+
+      it('explains an empty regex alternative that accepts any non-empty text', async () => {
+        const variable: VariableCodingData = {
+          ...base,
+          codes: [
+            {
+              id: 1,
+              type: 'FULL_CREDIT',
+              score: 1,
+              ruleSets: [{ rules: [{ method: 'MATCH_REGEX', parameters: ['^Mo$\n^Montag$\n'] }] }],
+            },
+            residual,
+          ],
+        };
+        expect(score(variable, 'Di').score).toBe(1);
+        const { panel } = await renderCoding(variable);
+        expect.soft(panel.textContent).not.toContain('FALSCHE PARAMETERZAHL');
+        expect(panel.textContent).toMatch(
+          /nicht leer|nichtleer|beliebig|jede Eingabe|alle Eingaben/i,
+        );
+      });
+
+      it('hides an empty MATCH placeholder beside a manual rejection in mixed coding', async () => {
+        const { panel } = await renderCoding({
+          codeModel: 'MANUAL_AND_RULES',
+          codes: [
+            { id: 1, type: 'FULL_CREDIT', score: 1, ruleSets: [match('Mo'), match('Montag')] },
+            {
+              id: 0,
+              type: 'NO_CREDIT',
+              score: 0,
+              manualInstruction: 'Kein Wochentag.',
+              ruleSets: [match('')],
+            },
+          ],
+        });
+        expect(panel.textContent).toContain('Kein Wochentag.');
+        expect(panel.textContent).not.toContain('FALSCHE PARAMETERZAHL');
+      });
+
+      it('shows the same IQB fraction once with and without cached KaTeX MathML', async () => {
+        const latex = '\\frac{1}{2}';
+        const math =
+          '<span><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML">' +
+          '<semantics><mrow><mfrac><mn>1</mn><mn>2</mn></mfrac></mrow>' +
+          '<annotation encoding="application/x-tex">' +
+          latex +
+          '</annotation></semantics></math></span></span>';
+        const instruction = (body: string) =>
+          '<p>Wert <span class="iqb-math-formula" data-latex="' +
+          latex +
+          '">' +
+          body +
+          '</span></p>';
+        const { panel } = await renderCoding({
+          codeModel: 'MANUAL_ONLY',
+          manualInstruction: instruction(math),
+          codes: [
+            { id: 1, type: 'FULL_CREDIT', score: 1, manualInstruction: instruction('') },
+            { id: 0, type: 'NO_CREDIT', score: 0, manualInstruction: 'Sonst.' },
+          ],
+        });
+        expect.soft(panel.textContent?.match(/Wert/g)).toHaveLength(1);
+        expect(panel.textContent).not.toContain('12' + latex);
+      });
+
+      const renderList = async (variable: VariableCodingData) => {
+        const definition = JSON.stringify({
+          pages: [
+            {
+              elements: [{ id: 'input-1', alias: 'FIRST', type: 'drop-list', onlyOneItem: false }],
+            },
+          ],
+        });
+        const { fixture, component, message } = await playerFixture(definition, {
+          variableCodings: [variable],
+        });
+        fixture.componentRef.setInput('featureConfigOverride', { reviewCodingMode: 'COMPACT' });
+        component.reviewCodingVisible = true;
+        await message({ type: 'vopReadyNotification' });
+        fixture.detectChanges();
+        await fixture.whenStable();
+        const host = fixture.nativeElement as HTMLElement;
+        return host.querySelector<HTMLElement>('[data-coding-id="FIRST"]')!.textContent;
+      };
+
+      it('clarifies that positional rules refer to the sorted list when SORT_ARRAY is set', async () => {
+        const variable: VariableCodingData = {
+          ...base,
+          processing: ['SORT_ARRAY'],
+          codes: [
+            {
+              id: 1,
+              type: 'FULL_CREDIT',
+              score: 1,
+              ruleSetOperatorAnd: true,
+              ruleSets: [match('blau', 0), match('rot', 1)],
+            },
+            residual,
+          ],
+        };
+        const value = ['rot', 'blau'];
+        expect(score(variable, value).score).toBe(1);
+        expect(score({ ...variable, processing: [] }, value).score).toBe(0);
+        expect(await renderList(variable)).toMatch(
+          /sortier|Reihenfolge egal|reihenfolgeunabhängig/i,
+        );
+      });
+
+      it('explains the fallback when the requested list position does not exist in responses 5.2', async () => {
+        const variable: VariableCodingData = {
+          ...base,
+          codes: [{ id: 1, type: 'FULL_CREDIT', score: 1, ruleSets: [match('rot', 1)] }, residual],
+        };
+        expect(
+          [['rot'], ['rot', 'blau'], ['blau', 'rot']].map((value) => score(variable, value).score),
+        ).toEqual([1, 0, 1]);
+        expect(await renderList(variable)).toMatch(
+          /fehl|vorhanden|weniger|einzige|nur ein|kürzer|sonst|existiert/i,
+        );
+      });
+    });
+
     describe('review regressions for #310', () => {
       const match = (parameters: string[]) => ({
         rules: [{ method: 'MATCH' as const, parameters }],

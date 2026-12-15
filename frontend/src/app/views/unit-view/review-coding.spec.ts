@@ -4,6 +4,91 @@ import { CodingSchemeFactory } from '@iqb/responses';
 import { compactReviewCoding, reviewCodingText } from './review-coding';
 
 describe('compact review coding', () => {
+  it('retains a real zero-point exception next to a mixed coding placeholder', () => {
+    const [coding] = reviewCodingText([
+      {
+        id: 'A',
+        sourceType: 'BASE',
+        codeModel: 'MANUAL_AND_RULES',
+        codes: [
+          {
+            id: 9,
+            label: 'Ausnahme',
+            manualInstruction: 'Beispiel ablehnen.',
+            ruleSets: [
+              { rules: [{ method: 'MATCH', parameters: [''] }] },
+              { rules: [{ method: 'MATCH', parameters: ['\r\nBerlin\r\n', 'Bern'] }] },
+            ],
+          },
+          {
+            id: 1,
+            type: 'FULL_CREDIT',
+            score: 1,
+            ruleSets: [{ rules: [{ method: 'MATCH_REGEX', parameters: ['^B.+'] }] }],
+          },
+        ],
+      },
+    ]);
+    const [exception] = compactReviewCoding(coding, false).codes;
+    expect(exception.score).toBe(0);
+    expect(exception.ruleSetDescriptions).toEqual(["'Berlin' oder 'Bern'"]);
+    expect(coding.codes[0].ruleSetDescriptions).toHaveLength(2);
+    expect(coding.codes[0].score).toBeUndefined();
+  });
+
+  it('does not infer a third score from status codes or manual placeholders', () => {
+    const [coding] = reviewCodingText([
+      {
+        id: 'A',
+        sourceType: 'BASE',
+        codeModel: 'MANUAL_AND_RULES',
+        codes: [
+          { id: 2, score: 2, label: 'Beide' },
+          { id: 1, score: 1, label: 'Einer' },
+          { id: 'INVALID', type: 'RESIDUAL_AUTO' },
+          {
+            id: 3,
+            label: 'Manuell',
+            ruleSets: [{ rules: [{ method: 'MATCH', parameters: [''] }] }],
+          },
+        ],
+      },
+    ]);
+    const compact = compactReviewCoding(coding, false);
+    expect(compact.showScores).toBe(false);
+    expect(compact.codes.map((code) => code.score)).toEqual([2, 1, undefined, undefined]);
+  });
+
+  it('distinguishes an empty pattern from a literal space and keeps the fragment reference', () => {
+    const [coding] = reviewCodingText([
+      {
+        id: 'A',
+        sourceType: 'BASE',
+        fragmenting: '(.+):(.+)',
+        codes: [
+          {
+            id: 1,
+            type: 'FULL_CREDIT',
+            score: 1,
+            ruleSets: [
+              {
+                rules: [
+                  { method: 'MATCH_REGEX', parameters: [''], fragment: 1 },
+                  { method: 'MATCH', parameters: [' ', ''], fragment: 0 },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+    const [rule] = compactReviewCoding(coding, false).codes[0].ruleSetDescriptions;
+    expect(rule).toContain('nicht leere Text in Fragment 2');
+    expect(rule).toContain(' ODER ');
+    expect(rule).toContain("' ' - F1");
+    expect(rule).not.toContain('FALSCHE PARAMETERZAHL');
+  });
+
   it('keeps real fallback rules and removes only empty sets from a manual code', () => {
     const [coding] = reviewCodingText([
       {
