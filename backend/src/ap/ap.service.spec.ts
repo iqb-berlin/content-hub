@@ -353,6 +353,7 @@ describe("ApService", () => {
       await service.updateAccessConfig("ap-1", {
         accessModel: "PUBLIC",
         featureConfig: {
+          reviewCodingMode: "NONE",
           hideReviewMetadata: true,
           hideReviewDeveloperNames: true,
           showMetadata: true,
@@ -362,6 +363,7 @@ describe("ApService", () => {
         expect.objectContaining({
           featureConfig: expect.objectContaining({
             enablePlayerFocusHighlight: false,
+            reviewCodingMode: "FULL",
             hideReviewMetadata: false,
             hideReviewDeveloperNames: false,
             showMetadata: true,
@@ -396,6 +398,7 @@ describe("ApService", () => {
             reviewConfigVersion: 3,
             reviewRevision: "7",
             featureConfig: {
+              reviewCodingMode: "COMPACT",
               hideReviewMetadata,
               hideReviewDeveloperNames,
               showMetadata: true,
@@ -407,6 +410,7 @@ describe("ApService", () => {
             featureConfig: {
               ...(incoming !== undefined
                 ? {
+                    reviewCodingMode: "NONE",
                     hideReviewMetadata: incoming,
                     hideReviewDeveloperNames: incoming,
                   }
@@ -416,6 +420,7 @@ describe("ApService", () => {
             },
           });
           expect(result.featureConfig).toMatchObject({
+            reviewCodingMode: "COMPACT",
             hideReviewMetadata: hideReviewMetadata ?? false,
             hideReviewDeveloperNames: hideReviewDeveloperNames ?? false,
             showMetadata: false,

@@ -459,7 +459,10 @@ export interface ItemExplorerTableColumnLayout {
   widths?: Record<string, number>;
 }
 
+export type ReviewCodingMode = 'FULL' | 'COMPACT' | 'NONE';
+
 export interface FeatureConfig {
+  reviewCodingMode?: ReviewCodingMode;
   itemExplorerReducedView?: import('./item-explorer-reduced-view').ItemExplorerReducedView;
   showStudioItemComments?: boolean;
   // Preserve extension keys while requiring callers to narrow unknown values.

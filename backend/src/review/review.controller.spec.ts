@@ -129,6 +129,7 @@ describe("ReviewController stale memberships", () => {
       expect(result).toEqual({
         categories: [],
         enableReview: false,
+        reviewCodingMode: "FULL",
         hideReviewMetadata: false,
         hideReviewDeveloperNames: false,
         visibilityMode: "GROUP",
