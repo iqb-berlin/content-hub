@@ -139,7 +139,8 @@ test('keeps the player viewport stable when a long title leaves little room for 
   });
   await page.goto(baseUrl);
   await expectPosition(page, 1);
-  const frame = page.locator('app-unit-view iframe');
+  // The player can briefly drop its page navigation during startup, changing the iframe height.
+  const frame = page.locator('app-unit-view:has(.page-nav) iframe');
   const hide = page.getByRole('button', { name: 'Reviewbereich ausblenden' });
   const show = page.getByRole('button', { name: 'Reviewbereich einblenden' });
   const header = page.locator('.unit-header');
@@ -385,10 +386,12 @@ test('keeps the review panel resizable and the workspace usable on narrow screen
   await expect(handle).toBeVisible();
   const initialWidth = (await panel.boundingBox())!.width;
   await handle.focus();
-  for (let step = 0; step < 2; step += 1) await handle.press('ArrowLeft');
-  await expect
-    .poll(async () => Math.round((await panel.boundingBox())!.width))
-    .toBe(Math.round(initialWidth + 48));
+  for (const delta of [24, 48]) {
+    await handle.press('ArrowLeft');
+    await expect
+      .poll(async () => Math.round((await panel.boundingBox())!.width))
+      .toBe(Math.round(initialWidth + delta));
+  }
   const grip = (await handle.boundingBox())!;
   await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
   await page.mouse.down();
