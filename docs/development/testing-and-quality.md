@@ -32,10 +32,13 @@ From `frontend/`:
 
 ```bash
 npm test
+npm run test:types
 npm run lint
 ```
 
-The frontend uses Vitest for tests and Angular ESLint tooling for lint checks.
+Vitest runs the tests. The Frontend Unit Tests job also runs `npm run test:types`
+to check `src/**/*.spec.ts` and their imports against `tsconfig.spec.json`.
+The frontend uses Angular ESLint for lint checks.
 
 ### Lint and formatting gates
 

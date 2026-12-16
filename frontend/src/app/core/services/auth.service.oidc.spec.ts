@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest';
 import { firstValueFrom, of, throwError } from 'rxjs';
 import type { LoginResponse, OidcConfig, UserProfile } from '../models/api.models';
 import { AuthService } from './auth.service';
@@ -55,8 +55,6 @@ describe('AuthService OIDC and Crypto Paths', () => {
     }
 
     vi.stubGlobal('BroadcastChannel', BroadcastChannelMock);
-    vi.stubGlobal('btoa', (input: string) => Buffer.from(input, 'binary').toString('base64'));
-    vi.stubGlobal('TextEncoder', TextEncoder);
 
     const subtleDigest = vi.fn().mockImplementation(async (_algo: string, data: ArrayBuffer) => {
       const bytes = new Uint8Array(data);
@@ -324,7 +322,9 @@ describe('AuthService OIDC and Crypto Paths', () => {
 
     (service as any).redirectToKeycloakLogout('id-token');
 
-    const logoutUrl = new URL(navigateSpy.mock.calls[0][0]);
+    const [destination] = navigateSpy.mock.calls[0];
+    assert(typeof destination === 'string', 'Expected a redirect URL');
+    const logoutUrl = new URL(destination);
     expect(logoutUrl.pathname).toBe('/protocol/openid-connect/logout');
     expect(logoutUrl.searchParams.get('post_logout_redirect_uri')).toBe(
       `${window.location.origin}/login`,
@@ -474,9 +474,10 @@ describe('AuthService OIDC and Crypto Paths', () => {
     const base64 = (service as any).base64UrlEncode(new Uint8Array([251, 255, 254]));
     expect(base64).toBe('-__-');
 
-    const hash = (service as any).sha256(new TextEncoder().encode('abc'));
+    const hash: unknown = (service as any).sha256(new TextEncoder().encode('abc'));
+    assert.instanceOf(hash, Uint8Array);
     const hashHex = Array.from(hash)
-      .map((b: number) => b.toString(16).padStart(2, '0'))
+      .map((b) => b.toString(16).padStart(2, '0'))
       .join('');
     expect(hashHex).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
 

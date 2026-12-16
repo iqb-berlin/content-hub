@@ -143,7 +143,7 @@ describe('authInterceptor', () => {
   });
 
   it('does not redirect for inline AP credential errors', async () => {
-    const req = new HttpRequest('POST', '/api/auth/credential-login');
+    const req = new HttpRequest('POST', '/api/auth/credential-login', null);
     const next = vi.fn(() => throwError(() => new HttpErrorResponse({ status: 401 })));
 
     await expect(

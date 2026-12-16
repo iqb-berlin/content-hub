@@ -1,3 +1,4 @@
+import type { ItemCollection } from '../../core/models/api.models';
 import { normalizeReducedView } from '../../core/models/item-explorer-reduced-view';
 import { ItemExplorerImportService } from './item-explorer-import.service';
 import { ItemExplorerTableService } from './item-explorer-table.service';
@@ -1868,7 +1869,7 @@ describe('ItemExplorerFacade', () => {
         unitLabel: `Aufgabe ${index}`,
         description: '',
         variableId: '',
-        metadata: { level: index },
+        metadata: { level: String(index) },
       }));
       component.table.filteredItems = [...component.items];
       component.table.itemOrder = ['uuid-2', 'uuid-1', 'uuid-3'];
@@ -4902,7 +4903,7 @@ describe('ItemExplorerFacade', () => {
 
     component.coding.refreshCorrectSolutionPrefill(
       component.selectedItem,
-      component.definitionContent,
+      component.player.definitionContent,
     );
 
     expect(component.correctSolutionPrefill).toMatchObject({
@@ -5108,7 +5109,7 @@ describe('ItemExplorerFacade', () => {
 
         component.coding.refreshCorrectSolutionPrefill(
           component.selectedItem,
-          component.definitionContent,
+          component.player.definitionContent,
         );
 
         expect(component.correctSolutionPrefill.status).toBe('unavailable');
@@ -5140,7 +5141,7 @@ describe('ItemExplorerFacade', () => {
 
       component.coding.refreshCorrectSolutionPrefill(
         component.selectedItem,
-        component.definitionContent,
+        component.player.definitionContent,
       );
 
       expect(component.correctSolutionPrefill.status).toBe('unavailable');
@@ -5170,7 +5171,7 @@ describe('ItemExplorerFacade', () => {
 
       component.coding.refreshCorrectSolutionPrefill(
         component.selectedItem,
-        component.definitionContent,
+        component.player.definitionContent,
       );
 
       expect(component.codingInformation.ruleGroups).toEqual([]);
@@ -5180,7 +5181,7 @@ describe('ItemExplorerFacade', () => {
       component.coding.showAudioVideoCodingVariables = true;
       component.coding.refreshCorrectSolutionPrefill(
         component.selectedItem,
-        component.definitionContent,
+        component.player.definitionContent,
       );
 
       expect(component.codingInformation.status).toBe('exact');
@@ -5223,7 +5224,7 @@ describe('ItemExplorerFacade', () => {
 
     component.coding.refreshCorrectSolutionPrefill(
       component.selectedItem,
-      component.definitionContent,
+      component.player.definitionContent,
     );
 
     expect(component.codingInformation).toMatchObject({
@@ -5265,7 +5266,7 @@ describe('ItemExplorerFacade', () => {
 
     component.coding.refreshCorrectSolutionPrefill(
       component.selectedItem,
-      component.definitionContent,
+      component.player.definitionContent,
     );
 
     expect(component.codingInformation).toMatchObject({
@@ -5292,7 +5293,7 @@ describe('ItemExplorerFacade', () => {
 
     component.coding.refreshCorrectSolutionPrefill(
       component.selectedItem,
-      component.definitionContent,
+      component.player.definitionContent,
     );
 
     expect(component.codingInformation).toEqual({
@@ -5332,7 +5333,7 @@ describe('ItemExplorerFacade', () => {
 
     component.coding.refreshCorrectSolutionPrefill(
       component.selectedItem,
-      component.definitionContent,
+      component.player.definitionContent,
     );
 
     expect(component.codingInformation.ruleGroups.map((coding) => coding.id)).toEqual([
@@ -5403,7 +5404,7 @@ describe('ItemExplorerFacade', () => {
 
     component.coding.refreshCorrectSolutionPrefill(
       component.selectedItem,
-      component.definitionContent,
+      component.player.definitionContent,
     );
 
     expect(component.codingInformation.status).toBe('exact');
@@ -7522,6 +7523,34 @@ describe('ItemExplorerFacade', () => {
     expect(component.filteredItems).toEqual([]);
   });
 
+  function personalCollection(overrides: Partial<ItemCollection> = {}): ItemCollection {
+    const rowKeys = overrides.rowKeys ?? [];
+    return {
+      id: 'collection-1',
+      name: 'Auswahl',
+      version: 1,
+      createdAt: '2026-07-22T09:00:00Z',
+      updatedAt: '2026-07-22T09:00:00Z',
+      ownedByCurrentUser: true,
+      ownerLabel: 'Ich',
+      shared: false,
+      rowKeys,
+      unavailableRowKeys: [],
+      summary: {
+        rowCount: rowKeys.length,
+        itemCount: 0,
+        unitCount: 0,
+        itemTimeSeconds: 0,
+        stimulusTimeSeconds: 0,
+        testTimeSeconds: 0,
+        missingItemTimeCount: 0,
+        missingStimulusTimeUnitCount: 0,
+        complete: rowKeys.length === 0,
+      },
+      ...overrides,
+    };
+  }
+
   it('calculates combined collection time once per item and unit', () => {
     const component = createFacade();
     component.items = [
@@ -7562,16 +7591,7 @@ describe('ItemExplorerFacade', () => {
       },
     ];
     component.collections.itemCollections = [
-      {
-        id: 'collection-1',
-        name: 'Auswahl',
-        rowKeys: ['uuid-1::1', 'uuid-1::2', 'uuid-2', 'removed'],
-        version: 1,
-        createdAt: '',
-        updatedAt: '',
-        unavailableRowKeys: [],
-        summary: {} as any,
-      },
+      personalCollection({ rowKeys: ['uuid-1::1', 'uuid-1::2', 'uuid-2', 'removed'] }),
     ];
     component.collections.activeCollectionId = 'collection-1';
 
@@ -7630,16 +7650,7 @@ describe('ItemExplorerFacade', () => {
     component.apId = 'ap-1';
     component.items = [item];
     component.collections.itemCollections = [
-      {
-        id: 'collection-1',
-        name: 'Auswahl',
-        rowKeys: [],
-        version: 1,
-        createdAt: '',
-        updatedAt: '',
-        unavailableRowKeys: [],
-        summary: { ...summary, rowCount: 0 },
-      },
+      personalCollection({ summary: { ...summary, rowCount: 0 } }),
     ];
     component.collections.activeCollectionId = 'collection-1';
     component.collections.collectionLoadState = 'loaded';
@@ -7668,18 +7679,7 @@ describe('ItemExplorerFacade', () => {
       metadata: {},
     };
     component.items = [item];
-    component.collections.itemCollections = [
-      {
-        id: 'collection-1',
-        name: 'Auswahl',
-        rowKeys: ['uuid-1'],
-        version: 1,
-        createdAt: '',
-        updatedAt: '',
-        unavailableRowKeys: [],
-        summary: {} as any,
-      },
-    ];
+    component.collections.itemCollections = [personalCollection({ rowKeys: ['uuid-1'] })];
     component.collections.activeCollectionId = 'collection-1';
 
     const firstEntries = component.activeCollectionItems;
@@ -7720,16 +7720,7 @@ describe('ItemExplorerFacade', () => {
     });
     component.apId = 'ap-1';
     component.collections.itemCollections = [
-      {
-        id: 'collection-1',
-        name: 'Auswahl',
-        rowKeys: ['row-1', 'row-2'],
-        version: 1,
-        createdAt: '',
-        updatedAt: '',
-        unavailableRowKeys: ['row-2'],
-        summary,
-      },
+      personalCollection({ rowKeys: ['row-1', 'row-2'], unavailableRowKeys: ['row-2'], summary }),
     ];
     component.collections.activeCollectionId = 'collection-1';
 
@@ -7751,18 +7742,7 @@ describe('ItemExplorerFacade', () => {
     const payload = {
       activeCollectionId: 'collection-1',
       collectionViewMode: 'active' as const,
-      collections: [
-        {
-          id: 'collection-1',
-          name: 'Auswahl',
-          rowKeys: ['visible', 'excluded'],
-          version: 1,
-          createdAt: '',
-          updatedAt: '',
-          unavailableRowKeys: [],
-          summary: {} as any,
-        },
-      ],
+      collections: [personalCollection({ rowKeys: ['visible', 'excluded'] })],
     };
     const activateItemCollection = vi.fn().mockReturnValue(of(payload));
     const component = createFacade({
@@ -7835,18 +7815,7 @@ describe('ItemExplorerFacade', () => {
         metadata: {},
       },
     ];
-    component.collections.itemCollections = [
-      {
-        id: 'collection-1',
-        name: 'Auswahl',
-        rowKeys: [],
-        version: 1,
-        createdAt: '',
-        updatedAt: '',
-        unavailableRowKeys: [],
-        summary: {} as any,
-      },
-    ];
+    component.collections.itemCollections = [personalCollection()];
     component.collections.activeCollectionId = 'collection-1';
     component.applyFilter(false);
 
@@ -7858,16 +7827,7 @@ describe('ItemExplorerFacade', () => {
   });
 
   it('keeps the collection conflict visible while reloading the latest version', async () => {
-    const freshCollection = {
-      id: 'collection-1',
-      name: 'Server-Auswahl',
-      rowKeys: [],
-      version: 2,
-      createdAt: '',
-      updatedAt: '',
-      unavailableRowKeys: [],
-      summary: {} as any,
-    };
+    const freshCollection = personalCollection({ name: 'Server-Auswahl', version: 2 });
     const getItemCollections = vi
       .fn()
       .mockReturnValue(of({ activeCollectionId: 'collection-1', collections: [freshCollection] }));

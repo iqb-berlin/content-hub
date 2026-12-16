@@ -141,7 +141,33 @@ describe('UnitViewComponent', () => {
       window.dispatchEvent(new MessageEvent('message', { data, source }));
       await fixture.whenStable();
     };
-    return { fixture, component: fixture.componentInstance, frame, postMessage, message, api };
+    const startNextFrame = async () => {
+      fixture.detectChanges();
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(fixture.nativeElement.querySelector('iframe')).not.toBeNull();
+      });
+      const nextFrame = fixture.nativeElement.querySelector('iframe') as HTMLIFrameElement;
+      const send = vi.spyOn(nextFrame.contentWindow!, 'postMessage');
+      await message({ type: 'vopReadyNotification' }, nextFrame.contentWindow!);
+      const start = send.mock.calls.at(-1)?.[0];
+      expect(start).toMatchObject({
+        type: 'vopStartCommand',
+        sessionId: fixture.componentInstance.playerSessionId,
+        playerConfig: { startPage: expect.any(String) },
+        unitState: { dataParts: expect.any(Object) },
+      });
+      return { frame: nextFrame, start };
+    };
+    return {
+      fixture,
+      component: fixture.componentInstance,
+      frame,
+      postMessage,
+      message,
+      startNextFrame,
+      api,
+    };
   }
 
   async function enableComments(result: Awaited<ReturnType<typeof playerFixture>>) {
@@ -2906,8 +2932,7 @@ describe('UnitViewComponent', () => {
         },
       ],
     });
-    const { fixture, component, message } = await playerFixture(definition, scheme);
-    const send = vi.spyOn(component as any, 'sendToPlayer');
+    const { component, message, startNextFrame } = await playerFixture(definition, scheme);
     await message({ type: 'vopReadyNotification' });
     const ownParts = {
       elementCodes: JSON.stringify([
@@ -2921,33 +2946,25 @@ describe('UnitViewComponent', () => {
       timeStamp: Date.now(),
       unitState: { dataParts: ownParts },
     });
-    const ready = async () => {
-      fixture.detectChanges();
-      await vi.waitFor(() => {
-        fixture.detectChanges();
-        expect(fixture.nativeElement.querySelector('iframe')).not.toBeNull();
-      });
-      const frame = fixture.nativeElement.querySelector('iframe') as HTMLIFrameElement;
-      await message({ type: 'vopReadyNotification' }, frame.contentWindow!);
-    };
     component.toggleSolution();
-    await ready();
-    const solutionStart = send.mock.calls.at(-1)![0];
+    const { start: solutionStart } = await startNextFrame();
     expect(JSON.parse(solutionStart.unitState.dataParts.elementCodes)).toEqual([
       { id: 'POOL', value: ['Y'], status: 'VALUE_CHANGED' },
       { id: 'A', value: ['X'], status: 'VALUE_CHANGED' },
     ]);
     component.toggleSolution();
-    await ready();
-    expect(send.mock.calls.at(-1)![0].unitState.dataParts).toEqual(ownParts);
+    const { start: restoredStart } = await startNextFrame();
+    expect(restoredStart.unitState.dataParts).toEqual(ownParts);
   });
 
   it('restores personal data parts and the page after hiding the solution, ignoring stale and synthetic states', async () => {
     const definition = JSON.stringify({
       pages: [{}, { elements: [{ id: 'input', alias: 'ANSWER', type: 'text-field' }] }],
     });
-    const { fixture, component, message, frame } = await playerFixture(definition, solutionScheme);
-    const send = vi.spyOn(component as any, 'sendToPlayer');
+    const { fixture, component, message, frame, startNextFrame } = await playerFixture(
+      definition,
+      solutionScheme,
+    );
     await message({ type: 'vopReadyNotification' });
     const ownSession = component.playerSessionId;
     const ownSource = frame.contentWindow!;
@@ -2967,22 +2984,6 @@ describe('UnitViewComponent', () => {
       timeStamp: '2026-10-23T10:00:01Z',
       unitState: { dataParts: { elementCodes: '[]', other: 'retain me' } },
     });
-    const ready = async () => {
-      fixture.detectChanges();
-      await vi.waitFor(() => {
-        fixture.detectChanges();
-        expect(fixture.nativeElement.querySelector('iframe')).not.toBeNull();
-      });
-      const frame = fixture.nativeElement.querySelector('iframe') as HTMLIFrameElement;
-      window.dispatchEvent(
-        new MessageEvent('message', {
-          source: frame.contentWindow,
-          data: { type: 'vopReadyNotification' },
-        }),
-      );
-      await fixture.whenStable();
-      return frame;
-    };
     component.toggleSolution();
     fixture.detectChanges();
     // ASPECT emits its final answer state on unload, after the frame has been removed.
@@ -2996,8 +2997,7 @@ describe('UnitViewComponent', () => {
       },
       ownSource,
     );
-    const solutionFrame = await ready();
-    const solutionStart = send.mock.calls.at(-1)![0];
+    const { frame: solutionFrame, start: solutionStart } = await startNextFrame();
     expect(solutionStart.playerConfig.startPage).toBe('1');
     expect(JSON.parse(solutionStart.unitState.dataParts.elementCodes)).toEqual([
       { id: 'ANSWER', value: 'Berlin', status: 'VALUE_CHANGED' },
@@ -3016,8 +3016,7 @@ describe('UnitViewComponent', () => {
       );
     }
     component.toggleSolution();
-    await ready();
-    const restoredStart = send.mock.calls.at(-1)![0];
+    const { start: restoredStart } = await startNextFrame();
     expect(restoredStart.unitState.dataParts).toEqual({
       elementCodes: finalAnswers,
       other: 'retain me',
@@ -3028,10 +3027,10 @@ describe('UnitViewComponent', () => {
     // Print modes ignore response values in ASPECT. They must neither claim an active
     // solution nor replace the buffered personal answers with empty print responses.
     component.toggleSolution();
-    await ready();
+    await startNextFrame();
     component.pagingMode = 'view-all';
     component.onPagingModeChange();
-    const printFrame = await ready();
+    const { frame: printFrame } = await startNextFrame();
     const printSource = printFrame.contentWindow!;
     const printSession = component.playerSessionId;
     expect(component.solutionVisible).toBe(false);
@@ -3058,17 +3057,17 @@ describe('UnitViewComponent', () => {
         },
       }),
     );
-    await ready();
-    expect(send.mock.calls.at(-1)![0].unitState.dataParts.elementCodes).toBe(finalAnswers);
+    const { start: afterPrint } = await startNextFrame();
+    expect(afterPrint.unitState.dataParts.elementCodes).toBe(finalAnswers);
 
     // A unit change cancels a pending frame restart and clears all solution/answer state.
     component.toggleSolution();
     fixture.componentRef.setInput('unitId', 'u2');
     fixture.detectChanges();
-    await ready();
+    const { start: nextUnit } = await startNextFrame();
     expect(component.solutionVisible).toBe(false);
-    expect(send.mock.calls.at(-1)![0].unitState.dataParts).toEqual({});
-    expect(send.mock.calls.at(-1)![0].sessionId).toContain('u2');
+    expect(nextUnit.unitState.dataParts).toEqual({});
+    expect(nextUnit.sessionId).toContain('u2');
   });
 
   it('derives drop-list responses when the current frame identifies a legacy ASPECT player', async () => {

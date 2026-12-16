@@ -1,14 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import { of, throwError } from 'rxjs';
+import type { ApRoleAssignment } from '../../core/models/api.models';
 import { DashboardComponent } from './dashboard.component';
 
 function setup() {
-  const assignment = {
+  const assignment: ApRoleAssignment = {
     id: 'assignment',
+    apId: 'ap',
     userId: 'manager',
     role: 'AP_MANAGER',
     capabilities: ['review:participate'],
-    user: { displayName: 'Manager' },
+    user: { id: 'manager', username: 'manager', displayName: 'Manager' },
   };
   const api = {
     updateRoleCapabilities: vi
@@ -29,7 +31,7 @@ function setup() {
 describe('Dashboard assignment persistence', () => {
   it('saves manager capabilities without requesting a manager role assignment', () => {
     const { component, api, assignment } = setup();
-    component.capabilityEdits.manager = ['review:participate', 'review:manage'];
+    component.capabilityEdits[assignment.userId] = ['review:participate', 'review:manage'];
     component.saveAssignment(assignment);
     expect(api.updateRoleCapabilities).toHaveBeenCalledWith('ap', 'manager', [
       'review:participate',
@@ -44,7 +46,7 @@ describe('Dashboard assignment persistence', () => {
   it('uses the current server role when it changed since the page was loaded', () => {
     const { component, api, assignment } = setup();
     component.myRole = 'AP_MANAGER';
-    component.capabilityEdits.manager = ['review:manage'];
+    component.capabilityEdits[assignment.userId] = ['review:manage'];
     api.updateRoleCapabilities.mockReturnValue(
       of({
         ...assignment,
@@ -62,7 +64,7 @@ describe('Dashboard assignment persistence', () => {
 
   it('retains the requested role if a response does not include it', () => {
     const { component, api, assignment } = setup();
-    component.capabilityEdits.manager = ['review:manage'];
+    component.capabilityEdits[assignment.userId] = ['review:manage'];
     api.updateRoleCapabilities.mockReturnValue(of({ capabilities: ['review:manage'] }));
     component.saveAssignment(assignment);
     expect(component.roles[0].role).toBe('AP_MANAGER');
@@ -71,7 +73,7 @@ describe('Dashboard assignment persistence', () => {
 
   it('retains role assignment authorization for actual role changes', () => {
     const { component, api, assignment } = setup();
-    component.roleEdits.manager = 'READ_ONLY';
+    component.roleEdits[assignment.userId] = 'READ_ONLY';
     component.saveAssignment(assignment);
     expect(api.assignApRole).toHaveBeenCalledWith('ap', {
       userId: 'manager',
@@ -83,7 +85,7 @@ describe('Dashboard assignment persistence', () => {
 
   it('keeps new assignments on the assignment endpoint', () => {
     const { component, api } = setup();
-    component.allUsers = [{ id: 'new' }];
+    component.allUsers = [{ id: 'new', username: 'reader' }];
     component.selectedUserId = 'new';
     component.assignRole();
     expect(api.assignApRole).toHaveBeenCalledWith('ap', {
@@ -99,9 +101,9 @@ describe('Dashboard assignment persistence', () => {
     api.updateRoleCapabilities.mockReturnValue(
       throwError(() => ({ error: { message: 'Speichern fehlgeschlagen' } })),
     );
-    component.capabilityEdits.manager = ['review:manage'];
+    component.capabilityEdits[assignment.userId] = ['review:manage'];
     component.saveAssignment(assignment);
-    expect(component.capabilityEdits.manager).toEqual(['review:manage']);
+    expect(component.capabilityEdits[assignment.userId]).toEqual(['review:manage']);
     expect(component.roles[0]).toEqual(assignment);
     expect(component.roleError).toBe('Speichern fehlgeschlagen');
     expect(component.roleBusy).toBe(false);

@@ -186,7 +186,7 @@ describe('Review navigation targets', () => {
 
   it('resolves shared sources once across nested aggregates', () => {
     const lookup = vi.fn(locate);
-    const variables = [
+    const variables: { id: string; sourceType: string; deriveSources: string[] }[] = [
       { id: 'FIRST', sourceType: 'BASE', deriveSources: [] },
       { id: 'SECOND', sourceType: 'BASE', deriveSources: [] },
     ];

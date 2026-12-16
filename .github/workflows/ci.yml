@@ -256,6 +256,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run test:cov
+      - run: npm run test:types
       - name: Upload frontend coverage
         if: always()
         uses: actions/upload-artifact@v4

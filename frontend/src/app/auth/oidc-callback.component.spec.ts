@@ -1,6 +1,6 @@
 import { convertToParamMap } from '@angular/router';
 import { of, throwError } from 'rxjs';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthService } from '../core/services/auth.service';
 import { PendingPersonalSessionStorageService } from '../core/services/pending-personal-session-storage.service';
 import { LoginComponent } from './login.component';
@@ -83,7 +83,9 @@ describe('OidcCallbackComponent', () => {
       } as any);
       login.ngOnInit();
       await vi.waitFor(() => expect(browser).toHaveBeenCalledTimes(1));
-      const url = new URL(browser.mock.calls[0][0]);
+      const [destination] = browser.mock.calls[0];
+      assert(typeof destination === 'string', 'Expected a redirect URL');
+      const url = new URL(destination);
       const freshState = sessionStorage.getItem('oidc_state');
       const freshVerifier = sessionStorage.getItem('oidc_code_verifier');
       expect(freshState).toBeTruthy();
