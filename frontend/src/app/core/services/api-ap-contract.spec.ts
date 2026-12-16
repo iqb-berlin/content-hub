@@ -55,15 +55,19 @@ describe('AP API client contracts', () => {
     }
   });
 
-  it('creates and partially updates APs with their existing payloads', async () => {
-    const create: CreateApRequest = { packageId: 'package', name: 'Package' };
-    const created = firstValueFrom(api.createAp(create));
-    const post = http.expectOne('/api/ap');
-    expect(post.request.method).toBe('POST');
-    expect(post.request.body).toEqual(create);
-    post.flush(ap);
-    expect(await created).toEqual(ap);
+  it.each<CreateApRequest>([
+    { packageId: 'package', name: 'Package' },
+    { packageId: 'package', name: 'Package', description: 'Optional summary' },
+  ])('creates an AP with %o', async (create) => {
+    const created = firstValueFrom(api.createAp({ ...create }));
+    const post = http.expectOne({ method: 'POST', url: '/api/ap' });
+    expect(post.request.body).toStrictEqual(create);
+    const response = { ...ap, description: create.description ?? null };
+    post.flush(structuredClone(response));
+    expect(await created).toEqual(response);
+  });
 
+  it('sends only the changed fields when renaming an AP', async () => {
     const update: UpdateApRequest = { name: 'Renamed' };
     const updated = firstValueFrom(api.updateAp(ap.id, update));
     const patch = http.expectOne(`/api/ap/${ap.id}`);
@@ -87,8 +91,9 @@ describe('AP API client contracts', () => {
     expect(await users).toEqual([user]);
 
     const roles = firstValueFrom(api.getApRoles(ap.id));
-    http.expectOne(`/api/ap/${ap.id}/roles`).flush([{ ...assignment, user }]);
-    expect((await roles)[0].user).toEqual(user);
+    const listed = [{ ...assignment, user }];
+    http.expectOne({ method: 'GET', url: `/api/ap/${ap.id}/roles` }).flush(listed);
+    expect(await roles).toEqual(listed);
 
     const body: AssignApRoleRequest = {
       userId: user.id,
@@ -101,6 +106,16 @@ describe('AP API client contracts', () => {
     expect(post.request.body).toEqual(body);
     post.flush(assignment);
     expect(await saved).toEqual(assignment);
+  });
+
+  it('omits capabilities when assigning an AP manager without explicit grants', async () => {
+    const body: AssignApRoleRequest = { userId: 'manager-id', role: 'AP_MANAGER' };
+    const saved = firstValueFrom(api.assignApRole(ap.id, body));
+    const post = http.expectOne({ method: 'POST', url: `/api/ap/${ap.id}/roles` });
+    expect(post.request.body).toStrictEqual({ userId: 'manager-id', role: 'AP_MANAGER' });
+    const response: ApRoleAssignment = { ...body, apId: ap.id, id: 'manager-role' };
+    post.flush(response);
+    expect(await saved).toEqual(response);
   });
 
   it('preserves an explicit empty capability list when removing grants', async () => {
@@ -116,6 +131,33 @@ describe('AP API client contracts', () => {
       capabilities: [],
     };
     patch.flush(response);
+    expect(await saved).toEqual(response);
+  });
+
+  it('removes only the specified user role from the AP', async () => {
+    const removed = firstValueFrom(api.removeApRole(ap.id, 'user-id'));
+    http.expectOne({ method: 'DELETE', url: `/api/ap/${ap.id}/roles/user-id` }).flush(null);
+    await removed;
+  });
+
+  it('loads the access configuration for the specified AP', async () => {
+    const result = firstValueFrom(api.getAccessConfig(ap.id));
+    http.expectOne({ method: 'GET', url: `/api/ap/${ap.id}/access` }).flush(config);
+    expect(await result).toEqual(config);
+  });
+
+  it('sends visible columns and returns the saved metadata layout', async () => {
+    const visible = ['col1', 'col2'];
+    const saved = firstValueFrom(
+      api.updateMetadataColumns(ap.id, { visibleColumns: [...visible] }),
+    );
+    const put = http.expectOne({ method: 'PUT', url: `/api/ap/${ap.id}/metadata-columns` });
+    expect(put.request.body).toStrictEqual({ visibleColumns: visible });
+    const response: AccessConfig = {
+      ...config,
+      featureConfig: { metadataColumns: { visible, order: visible, configured: true } },
+    };
+    put.flush(structuredClone(response));
     expect(await saved).toEqual(response);
   });
 
@@ -139,7 +181,7 @@ describe('AP API client contracts', () => {
     expect(await saved).toEqual({ ...config, ...body });
   });
 
-  it.each<CredentialUploadMode>(['replace', 'append', 'upsert'])(
+  it.each<CredentialUploadMode | undefined>([undefined, 'replace', 'append', 'upsert'])(
     'sends credential upload mode %s and returns counters',
     async (mode) => {
       const credentials = [{ username: 'reader', password: 'StrongPassword1!' }];
@@ -150,8 +192,12 @@ describe('AP API client contracts', () => {
         skipped: 0,
         duplicates: [],
       };
-      const upload = firstValueFrom(api.uploadCredentials(ap.id, credentials, mode));
-      const post = http.expectOne(`/api/ap/${ap.id}/access/credentials?mode=${mode}`);
+      const upload = firstValueFrom(
+        mode === undefined
+          ? api.uploadCredentials(ap.id, credentials)
+          : api.uploadCredentials(ap.id, credentials, mode),
+      );
+      const post = http.expectOne(`/api/ap/${ap.id}/access/credentials?mode=${mode ?? 'replace'}`);
       expect(post.request.method).toBe('POST');
       expect(post.request.body).toEqual({ credentials });
       post.flush(result);
@@ -173,9 +219,9 @@ describe('AP API client contracts', () => {
       status,
       error: { message: 'Rejected' },
     });
-    http
-      .expectOne(`/api/ap/${ap.id}/access`)
-      .flush({ message: 'Rejected' }, { status, statusText: 'Rejected' });
+    const put = http.expectOne({ method: 'PUT', url: `/api/ap/${ap.id}/access` });
+    expect(put.request.body).toStrictEqual({ accessModel: 'PUBLIC' });
+    put.flush({ message: 'Rejected' }, { status, statusText: 'Rejected' });
     await rejected;
   });
 });

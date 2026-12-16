@@ -227,6 +227,7 @@ describe('FilesComponent filtering', () => {
           fileId: 'f-json-error',
           originalName: 'metadata.json',
           extension: 'json',
+          mimeType: 'application/json',
           mode: 'text',
           textFormat: 'json',
           textContent: '{"hello":true}',

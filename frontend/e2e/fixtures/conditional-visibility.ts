@@ -129,6 +129,15 @@ export function persistentVisibilityDefinition() {
   const section = page.sections[0];
   const element = section.elements[0];
   const rule = (value: string) => [{ id: 'context', operator: '=', value }];
+  const advanceTrigger = {
+    ...element,
+    id: 'advance',
+    alias: 'advance',
+    type: 'trigger',
+    action: 'stateVariableChange',
+    actionParam: { id: 'context', value: '1' },
+    position: { ...element.position, marginTop: { value: 1600, unit: 'px' } },
+  };
   definition.pages = [
     {
       ...page,
@@ -149,17 +158,7 @@ export function persistentVisibilityDefinition() {
         {
           ...section,
           visibilityRules: [],
-          elements: [
-            {
-              ...element,
-              id: 'advance',
-              alias: 'advance',
-              type: 'trigger',
-              action: 'stateVariableChange',
-              actionParam: { id: 'context', value: '1' },
-              position: { ...element.position, marginTop: { value: 1600, unit: 'px' } },
-            },
-          ],
+          elements: [advanceTrigger],
         },
         { ...section, visibilityRules: rule('1') },
       ],

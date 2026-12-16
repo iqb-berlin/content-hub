@@ -1,8 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
-import { of, throwError } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
 import { ReviewRedirectComponent } from './review-redirect.component';
 
-function setup(capabilities$: ReturnType<typeof of> | ReturnType<typeof throwError>) {
+interface ReviewCapabilities {
+  canManageReview: boolean;
+  canReview: boolean;
+  canReadReviewComments?: boolean;
+}
+
+function setup(capabilities$: Observable<ReviewCapabilities>) {
   const router = { navigate: vi.fn().mockResolvedValue(true) };
   const api = { getCapabilities: vi.fn().mockReturnValue(capabilities$) };
   const route = {

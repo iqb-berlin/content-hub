@@ -404,7 +404,14 @@ describe('Booklet task links', () => {
     expect(component.unitListOpen).toBe(false);
     expect(api.getViewSequence).toHaveBeenCalledTimes(2);
 
-    pending.next({ id: 'booklet-2', units: [{ id: 'other-1' }, { id: 'other-2' }] });
+    pending.next({
+      id: 'booklet-2',
+      name: 'Testheft 2',
+      units: [
+        { id: 'other-1', name: 'Aufgabe 1' },
+        { id: 'other-2', name: 'Aufgabe 2' },
+      ],
+    });
     await harness.fixture.whenStable();
     harness.detectChanges();
     expect(component.currentUnit?.id).toBe('other-1');

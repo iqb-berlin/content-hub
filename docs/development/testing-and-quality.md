@@ -32,10 +32,13 @@ From `frontend/`:
 
 ```bash
 npm test
+npm run test:types
 npm run lint
 ```
 
-The frontend uses Vitest for tests and Angular ESLint tooling for lint checks.
+Vitest runs the tests. The Frontend Unit Tests job also runs `npm run test:types`
+to check `src/**/*.spec.ts` and their imports against `tsconfig.spec.json`.
+The frontend uses Angular ESLint for lint checks.
 
 ### Lint and formatting gates
 
@@ -108,7 +111,7 @@ in this suite; service, authentication,
 and database E2E tests remain responsible for those layers. The suite also checks
 the generated OpenAPI date schemas and permission checks when review settings change.
 
-`frontend/src/app/core/services/api-acp-contract.spec.ts` uses Angular's HTTP test
+`frontend/src/app/core/services/api-ap-contract.spec.ts` uses Angular's HTTP test
 backend to check request methods and payloads, nullable fields, role response
 shapes, credential import counters, and propagation of HTTP 400/403 responses.
 

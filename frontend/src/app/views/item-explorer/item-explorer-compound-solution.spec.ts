@@ -4,6 +4,7 @@ import { CodingSchemeFactory } from '@iqb/responses';
 import type { VariableCodingData } from '@iqbspecs/coding-scheme';
 import { VoudService } from '../../core/services/voud.service';
 import { ItemExplorerCodingService } from './item-explorer-coding.service';
+import type { ExplorerItem } from './item-explorer.models';
 import { mergePlayerSolutionIntoDataParts } from './item-explorer-solution-prefill';
 
 const base = (id: string, alias: string, value: string) => ({
@@ -34,10 +35,14 @@ const aggregate = {
     },
   ],
 };
-const item = {
+const item: ExplorerItem = {
   itemId: '01',
+  uuid: 'item-01',
+  rowKey: 'row',
   unitId: 'UNIT',
   unitLabel: 'Unit',
+  description: '',
+  variableId: '',
   metadata: {},
   variableReadOnlyId: 'sum',
 };
@@ -215,7 +220,7 @@ describe('compound solutions with conditional preview sessions', () => {
       player.applyAssets({ unit: { id: 'UNIT' }, srcDoc: '', definition: content });
       player.itemExplorerConditionalVisibilityEnabled = true;
       player.onPlayerLoaded();
-      const request = { item, rowKey: 'row', target: 'A', printLabels: {}, solution: null };
+      const request = { item, rowKey: item.rowKey, target: 'A', printLabels: {}, solution: null };
       expect(player.start({ ...request, solution })).toEqual({ kind: 'started' });
       const start = postMessage.mock.calls.at(-1)![0];
       expect(start.unitDefinition).toBe(content);
