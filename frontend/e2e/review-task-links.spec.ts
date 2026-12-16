@@ -139,7 +139,8 @@ test('keeps the player viewport stable when a long title leaves little room for 
   });
   await page.goto(baseUrl);
   await expectPosition(page, 1);
-  const frame = page.locator('app-unit-view iframe');
+  // The player can briefly drop its page navigation during startup, changing the iframe height.
+  const frame = page.locator('app-unit-view:has(.page-nav) iframe');
   const hide = page.getByRole('button', { name: 'Reviewbereich ausblenden' });
   const show = page.getByRole('button', { name: 'Reviewbereich einblenden' });
   const header = page.locator('.unit-header');
