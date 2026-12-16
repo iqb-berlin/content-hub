@@ -1,5 +1,6 @@
 import { expect, Page, test } from '@playwright/test';
 import { installOidcSession } from './oidc-test-session';
+import { captureView } from './diagnostics';
 
 const AP_ID = '10000000-0000-4000-8000-000000000201';
 const MANAGER_ID = '10000000-0000-4000-8000-000000000002';
@@ -99,10 +100,7 @@ test('keeps sticky cells opaque and paints complete row states while scrolling',
   expect(new Set(noPreviewBackgrounds).size).toBe(1);
   expect(noPreviewBackgrounds[0]).not.toBe('rgba(0, 0, 0, 0)');
 
-  await testInfo.attach(`sticky-selected-row-${testInfo.project.name}`, {
-    body: await page.screenshot(),
-    contentType: 'image/png',
-  });
+  await captureView(page, `sticky-selected-row-${testInfo.project.name}`);
 });
 
 test('keeps the reference-number column pinned before Item-ID while scrolling', async ({

@@ -6,6 +6,7 @@ import {
   conditionalVisibilityDefinition,
   responseVisibilityDefinition,
 } from './fixtures/conditional-visibility';
+import { captureView } from './diagnostics';
 
 const apId = '10000000-0000-4000-8000-000000000201';
 const managerId = '10000000-0000-4000-8000-000000000002';
@@ -433,7 +434,7 @@ for (const scenario of [
 
 test('keeps the comment editor visible when expanding coding with category and group controls', async ({
   page,
-}, testInfo) => {
+}) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await installContent(page, {
     enableCommenting: true,
@@ -497,10 +498,7 @@ test('keeps the comment editor visible when expanding coding with category and g
     await expect(editor).toBeInViewport({ ratio: 0.98 });
     await expect(editor).toHaveValue(draft);
   }
-  await page.screenshot({
-    path: testInfo.outputPath('review-coding-comment-editor.png'),
-    fullPage: true,
-  });
+  await captureView(page, 'review-coding-comment-editor.png');
 });
 
 test('shows static comment fields when there is no category or group choice', async ({ page }) => {
@@ -608,7 +606,7 @@ test('focuses the editor after confirming the review group or removing an archiv
 
 test('shows readable coding and a reversible partial solution in the booklet review', async ({
   page,
-}, testInfo) => {
+}) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await installContent(page);
@@ -715,10 +713,7 @@ test('shows readable coding and a reversible partial solution in the booklet rev
   await expect(coding).toContainText('Sinngemäße Antworten akzeptieren.');
   await expect(coding).toContainText("Übereinstimmung (Zahl/Text) mit 'Berlin'");
   await expect(coding).toContainText('Ein schlüssiges Beispiel genügt.');
-  await page.screenshot({
-    path: testInfo.outputPath('review-solution-desktop.png'),
-    fullPage: true,
-  });
+  await captureView(page, 'review-solution-desktop.png');
   await answer.fill('Änderung im Lösungsmodus');
   await page.getByRole('button', { name: 'Musterlösung ausblenden', exact: true }).click();
   await expect(answer).toHaveValue('Letzte eigene Eingabe');
@@ -732,10 +727,7 @@ test('shows readable coding and a reversible partial solution in the booklet rev
   await expect(answer).toHaveValue('Berlin');
   await expect(coding).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.screenshot({
-    path: testInfo.outputPath('review-solution-mobile.png'),
-    fullPage: true,
-  });
+  await captureView(page, 'review-solution-mobile.png');
   expect(errors).toEqual([]);
 });
 
@@ -789,7 +781,7 @@ test('compact review keeps rules for a conditionally hidden ASPECT answer', asyn
 for (const mode of ['move', 'copy', 'conflict'] as const) {
   test(`real ASPECT review reconciles ${mode} drag solutions and preserves personal answers`, async ({
     page,
-  }, testInfo) => {
+  }) => {
     await installContent(page);
     const errors: string[] = [];
     const answerWrites: string[] = [];
@@ -923,7 +915,7 @@ for (const mode of ['move', 'copy', 'conflict'] as const) {
       await expect(targetB).not.toContainText('Brot');
       await expect(targetB).not.toContainText('Wasser');
     }
-    await page.screenshot({ path: testInfo.outputPath(`review-drag-${mode}.png`), fullPage: true });
+    await captureView(page, `review-drag-${mode}.png`);
     expect(answerWrites).toEqual([]);
     expect(errors).toEqual([]);
   });
@@ -931,7 +923,7 @@ for (const mode of ['move', 'copy', 'conflict'] as const) {
 
 test('synchronizes initial totals, both navigation directions, display modes and unit changes', async ({
   page,
-}, testInfo) => {
+}) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await installContent(page);
@@ -982,17 +974,14 @@ test('synchronizes initial totals, both navigation directions, display modes and
     expect(box!.x + box!.width).toBeLessThanOrEqual(390);
   }
   await expect(player.getByText('Player-Seite 1')).toBeVisible();
-  await page.screenshot({
-    path: testInfo.outputPath('review-navigation-mobile.png'),
-    fullPage: true,
-  });
+  await captureView(page, 'review-navigation-mobile.png');
   expect(errors).toEqual([]);
 });
 
 test('keeps transcripts visible while hiding metadata across reload and task changes', async ({
   page,
   request,
-}, testInfo) => {
+}) => {
   const headers = { Authorization: `Bearer ${createOidcAppToken(managerId, 'e2e-manager')}` };
   const initialResponse = await request.get(configUrl, { headers });
   expect(initialResponse.ok()).toBe(true);
@@ -1036,10 +1025,7 @@ test('keeps transcripts visible while hiding metadata across reload and task cha
     await expect(transcripts).toContainText('Bearbeiteter Hörtext aus einem älteren Profil.');
     await expect(transcripts).not.toContainText('Deutsch');
     await expect(transcripts).not.toContainText('Elsa Mignon');
-    await page.screenshot({
-      path: testInfo.outputPath('review-metadata-tab-hidden.png'),
-      fullPage: true,
-    });
+    await captureView(page, 'review-metadata-tab-hidden.png');
     await page.getByRole('button', { name: 'Weiter →', exact: true }).click();
     await expect(
       page.getByRole('heading', { name: 'Aufgabe 2 (review-u2)', exact: true }),
@@ -1084,10 +1070,7 @@ test('keeps transcripts visible while hiding metadata across reload and task cha
       expect(box!.x).toBeGreaterThanOrEqual(0);
       expect(box!.x + box!.width).toBeLessThanOrEqual(390);
     }
-    await page.screenshot({
-      path: testInfo.outputPath('review-transcripts-mobile.png'),
-      fullPage: true,
-    });
+    await captureView(page, 'review-transcripts-mobile.png');
   } finally {
     const current = await (await request.get(configUrl, { headers })).json();
     const restored = await request.put(configUrl, {
@@ -1101,7 +1084,7 @@ test('keeps transcripts visible while hiding metadata across reload and task cha
 test('persists the visibility choice and limits hiding to review metadata', async ({
   page,
   request,
-}, testInfo) => {
+}) => {
   const headers = { Authorization: `Bearer ${createOidcAppToken(managerId, 'e2e-manager')}` };
   const initialResponse = await request.get(configUrl, { headers });
   expect(initialResponse.ok()).toBe(true);
@@ -1124,10 +1107,7 @@ test('persists the visibility choice and limits hiding to review metadata', asyn
     await page.getByRole('button', { name: 'Metadaten', exact: true }).click();
     await expect(page.locator('.meta-dl')).toContainText('Deutsch');
     await expect(page.locator('.meta-dl')).not.toContainText('Elsa Mignon');
-    await page.screenshot({
-      path: testInfo.outputPath('review-metadata-hidden.png'),
-      fullPage: true,
-    });
+    await captureView(page, 'review-metadata-hidden.png');
 
     await page.goto(`/view/${apId}/unit/review-u1`);
     await page.getByRole('button', { name: 'Zusatzdaten anzeigen', exact: true }).click();

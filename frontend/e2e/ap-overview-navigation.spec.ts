@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { installOidcSession } from './oidc-test-session';
+import { captureView } from './diagnostics';
 
 const apId = '10000000-0000-4000-8000-000000000201';
 const managerId = '10000000-0000-4000-8000-000000000002';
@@ -9,7 +10,7 @@ const overview = `/manage/${apId}`;
 
 test('legacy package-list bookmark uses the AP route and immediately displays a saved name', async ({
   page,
-}, testInfo) => {
+}) => {
   await installOidcSession(page, managerId, 'e2e-manager');
   await page.goto('/acps');
   await expect(page).toHaveURL('/aps');
@@ -25,16 +26,14 @@ test('legacy package-list bookmark uses the AP route and immediately displays a 
   expect((await saved).status()).toBe(200);
   await expect(row.getByRole('textbox')).toHaveCount(0);
   await expect(row.locator('td').nth(1)).toContainText(updatedName);
-  await page.screenshot({ path: testInfo.outputPath('ap-name-after-save.png'), fullPage: true });
+  await captureView(page, 'ap-name-after-save.png');
   await row.getByTitle('Umbenennen').click();
   await row.getByRole('textbox').fill(originalName);
   await row.getByRole('button', { name: 'Speichern', exact: true }).click();
   await expect(row.locator('td').nth(1)).toContainText(originalName);
 });
 
-test('manager opens content directly and returns to the same overview', async ({
-  page,
-}, testInfo) => {
+test('manager opens content directly and returns to the same overview', async ({ page }) => {
   await installOidcSession(page, managerId, 'e2e-manager');
   await page.goto(`/view/${apId}`);
   await expect(page).toHaveURL(overview);
@@ -65,7 +64,7 @@ test('manager opens content directly and returns to the same overview', async ({
       await expect(page.locator('a[href*="/unit/"]')).toHaveCount(0);
       await page.getByRole('button', { name: 'Bereitschaft prüfen' }).click();
       await expect(page.getByText('Blockiert', { exact: true })).toBeVisible();
-      await page.screenshot({ path: testInfo.outputPath('review-management.png'), fullPage: true });
+      await captureView(page, 'review-management.png');
     }
     await page.getByRole('link', { name: '← Zur AP-Übersicht', exact: true }).click();
     await expect(page).toHaveURL(overview);
@@ -78,7 +77,7 @@ for (const size of [
 ]) {
   test(`compact index and bounded JSON dialog at ${size.width} × ${size.height}`, async ({
     page,
-  }, testInfo) => {
+  }) => {
     await page.setViewportSize(size);
     await installOidcSession(page, managerId, 'e2e-manager');
     await page.route(`**/api/ap/${apId}`, async (route) => {
@@ -97,7 +96,7 @@ for (const size of [
     await expect(roles).toBeVisible();
     const details = page.locator('details.index-section');
     await expect(details).not.toHaveAttribute('open');
-    await page.screenshot({ path: testInfo.outputPath('overview.png'), fullPage: true });
+    await captureView(page, 'overview.png');
     await details.locator('summary').click();
     const trigger = page.getByRole('button', { name: 'JSON anzeigen', exact: true });
     await trigger.scrollIntoViewIfNeeded();
@@ -115,7 +114,7 @@ for (const size of [
     expect(await roles.evaluate((el) => el.getBoundingClientRect().top + window.scrollY)).toBe(
       before,
     );
-    await page.screenshot({ path: testInfo.outputPath('json-dialog.png') });
+    await captureView(page, 'json-dialog.png');
     await page.keyboard.press('Escape');
     await expect(dialog).not.toBeVisible();
     await expect(trigger).toBeFocused();

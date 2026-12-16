@@ -1,5 +1,6 @@
 import { expect, Page, test } from '@playwright/test';
 import { createOidcAppToken, installOidcSession } from './oidc-test-session';
+import { holdNextRequest } from './hold-next-request';
 
 const AP_ID = '10000000-0000-4000-8000-000000000001';
 const MANAGER_ID = '10000000-0000-4000-8000-000000000002';
@@ -141,26 +142,22 @@ test('toggles manual sorting without discarding the edited item order', async ({
 
 test('shows a slow-connection hint while the Explorer item list is delayed', async ({ page }) => {
   await installOidcSession(page, MANAGER_ID, MANAGER_USERNAME);
-  await page.route('**/api/ap/*/files/item-list*', async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 2200));
-    await route.continue();
-  });
+  const pending = await holdNextRequest(page, '**/api/ap/*/files/item-list*');
 
   await page.goto(`/view/${AP_ID}/item-explorer`);
 
   const slowHint = page.getByText(/Das Laden dauert länger als erwartet/);
   await expect(slowHint).toBeVisible();
   await expect(page.locator('.item-list-loading')).toHaveAttribute('aria-live', 'polite');
+  const route = await pending.route;
+  await route.continue();
   await expect(slowHint).toBeHidden({ timeout: 10_000 });
   await expect(page.locator('tbody tr').first()).toBeVisible();
 });
 
 test('shows and clears the slow-connection hint for a delayed preview phase', async ({ page }) => {
   await installOidcSession(page, MANAGER_ID, MANAGER_USERNAME);
-  await page.route('**/api/ap/*/files/unit-view/*', async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 2200));
-    await route.continue();
-  });
+  const pending = await holdNextRequest(page, '**/api/ap/*/files/unit-view/*');
 
   await page.goto(`/view/${AP_ID}/item-explorer`);
   const firstRow = page.locator('tbody tr').first();
@@ -171,6 +168,8 @@ test('shows and clears the slow-connection hint for a delayed preview phase', as
   await expect(slowHint).toBeVisible();
   await expect(slowHint).toContainText('Aufgabendaten, Player und Definition');
   await expect(page.locator('.slow-load-hint')).toHaveAttribute('aria-live', 'polite');
+  const route = await pending.route;
+  await route.continue();
   await expect(slowHint).toBeHidden({ timeout: 10_000 });
   await expect(page.locator('iframe.player-iframe')).toBeVisible();
 });

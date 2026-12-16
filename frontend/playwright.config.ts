@@ -13,6 +13,11 @@ const crossBrowserSpecs = [
   '**/item-explorer-reduced-view.spec.ts',
 ];
 
+const additionalBrowserTests = {
+  testMatch: crossBrowserSpecs,
+  grepInvert: process.env['GITHUB_EVENT_NAME'] === 'pull_request' ? /@chromium-on-pr\b/ : undefined,
+};
+
 if (process.env['NODE_ENV'] !== 'test' || !databaseName.toLowerCase().includes('e2e')) {
   throw new Error('Run browser tests through `npm run e2e` to use the isolated E2E environment.');
 }
@@ -44,12 +49,12 @@ export default defineConfig({
     },
     {
       name: 'firefox',
-      testMatch: crossBrowserSpecs,
+      ...additionalBrowserTests,
       use: { ...devices['Desktop Firefox'] },
     },
     {
       name: 'webkit',
-      testMatch: crossBrowserSpecs,
+      ...additionalBrowserTests,
       use: { ...devices['Desktop Safari'] },
     },
   ],

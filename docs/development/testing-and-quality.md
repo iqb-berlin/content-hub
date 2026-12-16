@@ -115,25 +115,36 @@ shapes, credential import counters, and propagation of HTTP 400/403 responses.
 ### Full-stack browser tests
 
 The Playwright suite uses the real Angular frontend, NestJS backend, and an isolated PostgreSQL
-database. Chromium runs every spec; Firefox and WebKit run the shared `crossBrowserSpecs` list in
-`frontend/playwright.config.ts`. Keep that list shared so adding a journey preserves the existing
-browser coverage.
+database. Chromium runs every test. Put new scenarios in a Chromium-only spec by default.
+Add a spec to `crossBrowserSpecs` in `frontend/playwright.config.ts` when it needs Firefox and
+WebKit coverage, for example for layout, media, native dialogs, focus or multi-tab behavior.
+
+The CI and weekly workflows share `browser-e2e.yml`. It runs Chromium in one job and Firefox
+plus WebKit in another. Each job installs its own browsers, seeds a fresh PostgreSQL service
+and runs one Playwright worker because some tests edit the same package. Both jobs must pass
+for the CI release gate. The weekly workflow also supports manual dispatch.
+
+On pull requests, Firefox and WebKit omit the five `@chromium-on-pr` scenarios for simulated
+comment errors. Chromium still runs them. Pushes, local runs and the weekly run on Tuesday at
+04:17 UTC include all configured cases. To check the selection locally, run these commands
+one at a time because they use the same local ports.
 
 ```bash
-(cd frontend && npm run e2e)
+cd frontend
+npm run e2e
+npm run e2e -- --project=chromium
+GITHUB_EVENT_NAME=pull_request npm run e2e -- --project=firefox --project=webkit
 ```
 
-The wrapper starts a disposable PostgreSQL container, seeds it, and uses dedicated ports for both
-application servers. The seed and Playwright configuration refuse non-E2E database settings, and
-existing application servers are never reused. Every run stores fixtures, uploads, and snapshots
-in its own temporary directory, which is removed on exit. Stateful critical journeys use separate
-APs; Explorer publishing additionally uses one AP per browser. Trace, screenshot, and video
-diagnostics are kept only for failed tests.
+The wrapper starts a disposable PostgreSQL container, seeds it and uses dedicated ports for both
+application servers. The seed and Playwright configuration refuse non-E2E database settings.
+Existing application servers are never reused. Each run removes its temporary fixtures, uploads
+and snapshots on exit. Stateful critical journeys use separate APs. Explorer publishing also
+uses one AP per browser.
 
-The required CI Browser E2E job runs the suite on pull requests and remains part of the release
-gate. `browser-e2e-weekly.yml` repeats the same suite against the default branch every Tuesday at
-04:17 UTC and supports manual dispatch. It installs all three browsers and supplies its own
-isolated PostgreSQL service. The weekly run detects drift after merge; it does not replace PR CI.
+Playwright retains traces, screenshots and videos on failure. Each failing job uploads a separate
+diagnostics artifact. Set `BROWSER_E2E_SCREENSHOTS=true` to attach intermediate views to the
+local HTML report during a manual investigation.
 
 The critical journeys complement the existing regressions:
 
