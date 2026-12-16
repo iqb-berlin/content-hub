@@ -18,12 +18,21 @@ function rowBackground(row: Element) {
   const colors = new Set(
     Array.from(row.querySelectorAll('td'), (cell) => getComputedStyle(cell).backgroundColor),
   );
-  const canvas = document.createElement('canvas').getContext('2d')!;
-  canvas.fillStyle = 'transparent';
-  canvas.fillStyle = [...colors][0];
-  canvas.fillRect(0, 0, 1, 1);
-  const rgba = Array.from(canvas.getImageData(0, 0, 1, 1).data);
-  return { uniform: colors.size === 1, rgba };
+  const [background] = colors;
+  const scroller = row.closest('.table-scroll');
+  if (!background || !scroller) throw new Error('Missing row cells or table surface');
+
+  const rgba = (color: string) => {
+    const canvas = document.createElement('canvas').getContext('2d')!;
+    canvas.fillStyle = color;
+    canvas.fillRect(0, 0, 1, 1);
+    return Array.from(canvas.getImageData(0, 0, 1, 1).data);
+  };
+  return {
+    uniform: colors.size === 1,
+    rgba: rgba(background),
+    surface: rgba(getComputedStyle(scroller).backgroundColor),
+  };
 }
 
 test('keeps sticky cells opaque and paints complete row states while scrolling', async ({
@@ -115,6 +124,7 @@ test('keeps sticky cells opaque and paints complete row states while scrolling',
   for (const background of [selected, noPreview]) {
     expect(background.uniform).toBe(true);
     expect(background.rgba[3]).toBe(255);
+    expect(background.rgba).not.toEqual(background.surface);
   }
   expect(selected.rgba).not.toEqual(noPreview.rgba);
 

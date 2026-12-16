@@ -59,11 +59,11 @@ describe('AP API client contracts', () => {
     { packageId: 'package', name: 'Package' },
     { packageId: 'package', name: 'Package', description: 'Optional summary' },
   ])('creates an AP with %o', async (create) => {
-    const created = firstValueFrom(api.createAp(create));
+    const created = firstValueFrom(api.createAp({ ...create }));
     const post = http.expectOne({ method: 'POST', url: '/api/ap' });
     expect(post.request.body).toStrictEqual(create);
     const response = { ...ap, description: create.description ?? null };
-    post.flush(response);
+    post.flush(structuredClone(response));
     expect(await created).toEqual(response);
   });
 
@@ -148,14 +148,16 @@ describe('AP API client contracts', () => {
 
   it('sends visible columns and returns the saved metadata layout', async () => {
     const visible = ['col1', 'col2'];
-    const saved = firstValueFrom(api.updateMetadataColumns(ap.id, { visibleColumns: visible }));
+    const saved = firstValueFrom(
+      api.updateMetadataColumns(ap.id, { visibleColumns: [...visible] }),
+    );
     const put = http.expectOne({ method: 'PUT', url: `/api/ap/${ap.id}/metadata-columns` });
     expect(put.request.body).toStrictEqual({ visibleColumns: visible });
     const response: AccessConfig = {
       ...config,
       featureConfig: { metadataColumns: { visible, order: visible, configured: true } },
     };
-    put.flush(response);
+    put.flush(structuredClone(response));
     expect(await saved).toEqual(response);
   });
 

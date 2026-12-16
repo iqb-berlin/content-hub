@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { HttpEventType } from '@angular/common/http';
 import { firstValueFrom, of, throwError } from 'rxjs';
 import { ApiService } from './api.service';
-import { Ap, User, AppSettings, ApFile } from '../models/api.models';
+import { Ap, User, AppSettings, ApFile, FileDeletionResponse } from '../models/api.models';
 
 describe('ApiService', () => {
   let service: ApiService;
@@ -327,18 +327,39 @@ describe('ApiService', () => {
       expect(httpClientMock.get).toHaveBeenCalledWith('/api/ap/ap1/files/consistency');
     });
 
-    it('should delete file', async () => {
-      const result = { message: 'File deleted', deletedFileIds: ['file1'] };
-      httpClientMock.delete.mockReturnValue(of(result));
+    it('returns cleanup and validation results after deleting a single file', async () => {
+      const result: FileDeletionResponse = {
+        message: 'File deleted successfully',
+        cleanupReport: {
+          unitsUpdated: 1,
+          dependenciesRemoved: 1,
+          bookletsUpdated: 0,
+          bookletDefinitionsRemoved: 0,
+          indexUpdated: true,
+        },
+        responseStateCleanup: { totalStates: 2, deletedStates: 1, keptStates: 1 },
+        validationSummary: {
+          totalFiles: 1,
+          validFiles: 1,
+          invalidFiles: 0,
+          semanticValid: true,
+          semanticIssueCount: 0,
+          semanticIssues: [],
+          timestamp: '2026-01-01T00:00:00Z',
+        },
+      };
+      httpClientMock.delete.mockReturnValue(of(structuredClone(result)));
 
-      await expect(firstValueFrom(service.deleteFile('ap1', 'file1'))).resolves.toEqual(result);
+      await expect(firstValueFrom(service.deleteFile('ap1', 'file1'))).resolves.toStrictEqual(
+        result,
+      );
 
       expect(httpClientMock.delete).toHaveBeenCalledWith('/api/ap/ap1/files/file1');
     });
 
     it('should bulk delete files', async () => {
       const result = {
-        message: 'Files deleted',
+        message: 'Files deleted successfully',
         deletedCount: 2,
         deletedFileIds: ['file1', 'file2'],
       };
