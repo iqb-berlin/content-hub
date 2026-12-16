@@ -25,6 +25,8 @@ All notable changes to Content Hub are documented in this file. Releases use
 - Show XLSX as the fixed format for all visible review comments. Reviewers
   can choose CSV or XLSX when exporting their own comments. Refs #306.
 - Update cross-spawn from 7.0.6 to 7.1.2 in both npm lockfiles.
+- Require patched BusyBox and OpenSSL packages in both runtime images and
+  update the backend's ExcelJS dependency on unzipper to 0.12.5.
 
 ### Breaking changes
 
