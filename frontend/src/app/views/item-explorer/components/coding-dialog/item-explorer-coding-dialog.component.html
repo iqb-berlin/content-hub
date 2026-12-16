@@ -1,14 +1,20 @@
 <!-- OVERLAY: Coding Scheme -->
 @if (vm.showOverlay === 'coding') {
-  <div class="overlay-backdrop" (click)="vm.closeCodingOverlay()">
+  <dialog
+    appModalDialog
+    class="overlay-backdrop"
+    aria-labelledby="item-explorer-coding-heading"
+    (click)="vm.closeCodingOverlay()"
+    (cancel)="$event.preventDefault(); vm.closeCodingOverlay()"
+  >
     <div class="overlay-dialog" (click)="$event.stopPropagation()">
       <div class="overlay-header">
-        <h2>Kodierung – {{ vm.selectedItem?.unitLabel }}</h2>
-        <button class="btn btn-sm btn-outline" (click)="vm.closeCodingOverlay()">
+        <h2 id="item-explorer-coding-heading">Kodierung – {{ vm.selectedItem?.unitLabel }}</h2>
+        <button class="btn btn-sm btn-outline" autofocus (click)="vm.closeCodingOverlay()">
           ✕ Schließen
         </button>
       </div>
-      <div class="overlay-content">
+      <div class="overlay-content" role="region" aria-label="Kodierinformationen" tabindex="0">
         @if (vm.currentCodingSchemeAsText) {
           @if (vm.codingVariableFocus.status === 'unique') {
             <div class="coding-focus-info" data-testid="coding-variable-focus">
@@ -200,5 +206,5 @@
         }
       </div>
     </div>
-  </div>
+  </dialog>
 }

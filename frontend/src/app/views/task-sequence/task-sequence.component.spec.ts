@@ -324,6 +324,8 @@ describe('Booklet navigation', () => {
     const bookletButton = fixture.nativeElement.querySelector(
       'button[aria-controls="review-booklet-list"]',
     ) as HTMLButtonElement;
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(bookletButton, 'scrollIntoView', { value: scrollIntoView });
     expect(fixture.nativeElement.querySelector('.workspace-heading h2').textContent).toBe(
       'booklet-1',
     );
@@ -370,6 +372,9 @@ describe('Booklet navigation', () => {
 
     routeParamMap.next(convertToParamMap({ apId: 'ap-1', sequenceId: 'booklet-2' }));
     fixture.detectChanges();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(bookletButton);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
     expect(api.getViewSequence).toHaveBeenLastCalledWith('ap-1', 'booklet-2', 'booklet');
     expect(component.sequenceId).toBe('booklet-2');
     expect(component.currentIndex).toBe(0);

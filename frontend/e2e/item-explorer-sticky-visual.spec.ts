@@ -40,16 +40,31 @@ test('keeps sticky cells opaque and paints complete row states while scrolling',
 }, testInfo) => {
   await openExplorer(page);
 
-  await page.getByRole('button', { name: /Spalten verwalten/ }).click();
-  const columnDialog = page
-    .getByRole('heading', { name: 'Spalten verwalten' })
-    .locator('xpath=ancestor::div[contains(@class, "column-manager-dialog")]');
+  const manageColumns = page.getByRole('button', { name: /Spalten verwalten/ });
+  const columnDialog = page.getByRole('dialog', { name: 'Spalten verwalten' });
+  await manageColumns.press('Enter');
+  const closeColumns = columnDialog.getByRole('button', { name: 'Spaltenverwaltung schließen' });
+  await expect(closeColumns).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(columnDialog.locator(':focus')).toHaveCount(1);
+  const referenceColumn = columnDialog.getByRole('checkbox', { name: 'Referenz-Nr.' });
+  const initiallyChecked = await referenceColumn.isChecked();
+  await referenceColumn.press('Space');
+  await expect(referenceColumn).toBeChecked({ checked: !initiallyChecked });
+  await page.keyboard.press('Escape');
+  await expect(columnDialog).toHaveCount(0);
+  await expect(manageColumns).toBeFocused();
+  await page.getByRole('button', { name: 'Vollbild', exact: true }).first().focus();
+  await manageColumns.click();
+  await expect(closeColumns).toBeFocused();
+  await expect(referenceColumn).toBeChecked({ checked: initiallyChecked });
   const resetButton = columnDialog.getByRole('button', { name: /Standard/ });
   if (await resetButton.isEnabled()) {
     await resetButton.click();
   }
   await columnDialog.getByRole('button', { name: /Speichern/ }).click();
   await expect(columnDialog).toHaveCount(0);
+  await expect(manageColumns).toBeFocused();
   await expect(page.locator('.status-pill')).not.toHaveText('Speichern läuft');
 
   const firstRow = page.locator('tbody tr').first();

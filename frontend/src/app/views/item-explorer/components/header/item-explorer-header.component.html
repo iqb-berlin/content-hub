@@ -45,7 +45,9 @@
         <button
           title="Sichtbare Tabellenspalten und ihre Reihenfolge festlegen"
           class="btn btn-outline btn-sm"
-          (click)="vm.openColumnManager()"
+          #manageColumns
+          aria-haspopup="dialog"
+          (click)="manageColumns.focus(); vm.openColumnManager()"
         >
           <svg class="toolbar-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
             <path d="M3 4h18v16H3ZM9 4v16m6-16v16" />
@@ -502,9 +504,13 @@
 />
 
 @if (vm.showLeaveWithChangesDialog) {
-  <div
+  <dialog
+    appModalDialog
     class="overlay-backdrop"
+    aria-labelledby="item-explorer-leave-title"
+    aria-describedby="item-explorer-leave-description"
     (click)="vm.leaveWithChangesDialogState === 'idle' && vm.stayOnPage()"
+    (cancel)="$event.preventDefault(); vm.stayOnPage()"
   >
     <div class="overlay-dialog" style="max-width: 560px" (click)="$event.stopPropagation()">
       <div
@@ -513,12 +519,14 @@
           vm.leaveWithChangesDialogState === 'idle' ? '4px solid #f39c12' : '4px solid #3498db'
         "
       >
-        <h2 style="display: flex; align-items: center; gap: 8px">
-          <span>⚠️</span> Ungespeicherte Änderungen
+        <h2 id="item-explorer-leave-title" style="display: flex; align-items: center; gap: 8px">
+          <span aria-hidden="true">⚠️</span> Ungespeicherte Änderungen
         </h2>
       </div>
       <div class="overlay-content" style="padding: 24px">
-        <p>Es gibt ungespeicherte Explorer-Änderungen. Wie möchten Sie fortfahren?</p>
+        <p id="item-explorer-leave-description">
+          Es gibt ungespeicherte Explorer-Änderungen. Wie möchten Sie fortfahren?
+        </p>
         <ul style="margin: 10px 0 14px 18px; color: var(--color-text-secondary)">
           <li>
             <strong>Speichern & Weiter:</strong> Änderungen veröffentlichen und Seite verlassen
@@ -528,7 +536,7 @@
         </ul>
 
         @if (vm.leaveWithChangesDialogError) {
-          <div class="alert alert-error" style="margin-bottom: 14px">
+          <div class="alert alert-error" role="alert" style="margin-bottom: 14px">
             {{ vm.leaveWithChangesDialogError }}
           </div>
         }
@@ -536,6 +544,7 @@
         <div style="display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap">
           <button
             class="btn btn-outline"
+            autofocus
             [disabled]="vm.leaveWithChangesDialogState !== 'idle'"
             title="Auf dieser Seite bleiben und den Entwurf weiter bearbeiten"
             (click)="vm.stayOnPage()"
@@ -561,5 +570,5 @@
         </div>
       </div>
     </div>
-  </div>
+  </dialog>
 }

@@ -90,7 +90,6 @@
 .tile-id {
   font-size: 0.75rem;
   color: var(--color-text-secondary);
-  opacity: 0.7;
 }
 .tile-actions {
   display: flex;

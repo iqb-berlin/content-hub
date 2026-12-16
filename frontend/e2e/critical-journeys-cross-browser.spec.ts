@@ -19,10 +19,15 @@ test('credential login survives reload and downloads comments while Review is di
   page,
 }) => {
   await page.goto(`/credential-login/${credentialAp}`);
+  const error = page.getByRole('alert');
+  await expect(error).toBeEmpty();
   await page.getByLabel('Benutzername').fill('e2e-reviewer');
-  await page.getByLabel('Kennwort').fill('incorrect-password');
-  await page.getByRole('button', { name: 'Zugang öffnen' }).click();
-  await expect(page.locator('.alert-error')).toBeVisible();
+  const password = page.getByLabel('Kennwort');
+  await password.fill('incorrect-password');
+  await password.press('Enter');
+  await expect(error).toHaveText('Benutzername oder Kennwort ist falsch.');
+  await expect(password).toHaveAccessibleDescription('Benutzername oder Kennwort ist falsch.');
+  await expect(password).toBeFocused();
   await expect(page).toHaveURL(`/credential-login/${credentialAp}`);
 
   await page.getByLabel('Kennwort').fill('Reviewer-E2E-123!');
@@ -60,6 +65,34 @@ test('credential login survives reload and downloads comments while Review is di
   await expect(page).toHaveURL(`/view/${credentialAp}/review/comments`);
   await expect(page.getByRole('heading', { name: /^Kommentare \(/ })).toBeVisible();
   expect(manifestRequests).toEqual([]);
+});
+
+test('inline package login keeps focus on a rejected password and allows a retry', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const card = page.locator('.ap-card').filter({
+    has: page.getByRole('heading', { name: 'Browser E2E AP', exact: true }),
+  });
+  await card.getByRole('button', { name: /Anmelden/ }).press('Enter');
+  const user = card.getByLabel('Benutzername');
+  const password = card.getByLabel('Kennwort');
+  await expect(user).toBeFocused();
+  await user.fill('e2e-reviewer');
+  await page.keyboard.press('Tab');
+  await expect(password).toBeFocused();
+  await password.fill('incorrect-password');
+  await page.keyboard.press('Enter');
+
+  const message = 'Benutzername oder Kennwort ist falsch.';
+  await expect(card.getByRole('alert')).toHaveText(message);
+  await expect(user).toHaveAccessibleDescription(message);
+  await expect(password).toHaveAccessibleDescription(message);
+  await expect(password).toBeFocused();
+  await expect(password).toBeEditable();
+  await password.fill('Reviewer-E2E-123!');
+  await password.press('Enter');
+  await expect(page).toHaveURL('/view/' + credentialAp);
 });
 
 test('review management offers a format choice only for own comments', async ({ page }) => {
@@ -246,6 +279,50 @@ test('regular multi-page flow retains answers and captures the selected item con
   await expect(transportRow).toHaveAttribute('aria-selected', 'true');
   await expect(player.locator('aspect-page-nav-button')).toHaveCount(0);
   await captureView(page, 'multi-page-flow-context.png');
+});
+
+test('coding dialog keeps keyboard focus inside and returns it on Escape for a reader', async ({
+  page,
+}, testInfo) => {
+  const apId = explorerAps[testInfo.project.name];
+  await installOidcSession(page, '10000000-0000-4000-8000-000000000003', 'e2e-viewer');
+  await page.goto(`/view/${apId}/item-explorer`);
+  await page.locator('#item-explorer-row-journey-choice').click();
+
+  const openCoding = page.getByRole('button', { name: 'Kodierung', exact: true });
+  await openCoding.press('Enter');
+  const coding = page.getByRole('dialog', { name: /^Kodierung/ });
+  const closeCoding = coding.getByRole('button', { name: /Schließen/ });
+  await expect(closeCoding).toBeFocused();
+  await openCoding.evaluate((button) => button.focus());
+  await expect(closeCoding).toBeFocused();
+  await expect(coding.getByTestId('coding-variable-focus')).toContainText('Kodierung für Item');
+
+  await page.keyboard.press('Escape');
+  await expect(coding).toHaveCount(0);
+  await expect(openCoding).toBeFocused();
+
+  // WebKit does not normally focus buttons clicked with the mouse.
+  await page.getByRole('button', { name: 'Vollbild', exact: true }).first().focus();
+  await openCoding.click();
+  await expect(closeCoding).toBeFocused();
+  await page.setViewportSize({ width: 320, height: 256 });
+  const content = coding.getByRole('region', { name: 'Kodierinformationen' });
+  await page.keyboard.press('Tab');
+  await expect(content).toBeFocused();
+  await expect
+    .poll(() => content.evaluate((el) => el.scrollHeight - el.clientHeight))
+    .toBeGreaterThan(0);
+  await page.keyboard.press('PageDown');
+  await expect.poll(() => content.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await page.keyboard.press('End');
+  await expect
+    .poll(() => content.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
+    .toBeLessThanOrEqual(1);
+  await page.keyboard.press('Escape');
+  await expect(coding).toHaveCount(0);
+  await expect(openCoding).toBeFocused();
+  await expect(openCoding).toBeInViewport({ ratio: 0.99 });
 });
 
 test('coding draft, publish and reader perspective remain consistent', async ({
@@ -671,7 +748,8 @@ test('package switch preserves the original login until the target accepts its o
   await dialog.getByLabel('Benutzername').fill('e2e-reviewer');
   await dialog.getByLabel('Kennwort').fill('Reviewer-E2E-123!');
   await dialog.getByRole('button', { name: 'Zugang öffnen' }).click();
-  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(dialog.getByRole('alert')).toHaveText('Benutzername oder Kennwort ist falsch.');
+  await expect(dialog.getByLabel('Kennwort')).toBeFocused();
   expect(await token()).toBe(old);
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();

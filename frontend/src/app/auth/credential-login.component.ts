@@ -2,7 +2,7 @@ import { Component, OnInit } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../core/services/auth.service';
-import { PackageSwitchError } from '../core/services/package-switch-lock';
+import { credentialLoginError } from './credential-login-error';
 
 @Component({
   selector: 'app-credential-login',
@@ -13,17 +13,39 @@ import { PackageSwitchError } from '../core/services/package-switch-lock';
       <div class="card login-card">
         <h1>AP-Zugang</h1>
         <p class="subtitle">Anmeldung mit Zugangsdaten</p>
-        @if (error) {
-          <div class="alert alert-error">{{ error }}</div>
-        }
-        <form (ngSubmit)="onSubmit()">
+        <div
+          id="credential-login-error"
+          role="alert"
+          [class.alert]="error"
+          [class.alert-error]="error"
+        >
+          {{ error }}
+        </div>
+        <form (ngSubmit)="onSubmit(passwordInput)">
           <div class="form-group">
             <label for="username">Benutzername</label>
-            <input id="username" [(ngModel)]="username" name="username" required autofocus />
+            <input
+              id="username"
+              autocomplete="username"
+              [(ngModel)]="username"
+              name="username"
+              [attr.aria-describedby]="error ? 'credential-login-error' : null"
+              required
+              autofocus
+            />
           </div>
           <div class="form-group">
             <label for="password">Kennwort</label>
-            <input id="password" type="password" [(ngModel)]="password" name="password" required />
+            <input
+              #passwordInput
+              id="password"
+              autocomplete="current-password"
+              type="password"
+              [(ngModel)]="password"
+              name="password"
+              [attr.aria-describedby]="error ? 'credential-login-error' : null"
+              required
+            />
           </div>
           <button type="submit" class="btn btn-primary" style="width:100%" [disabled]="loading">
             {{ loading ? 'Anmelden...' : 'Zugang öffnen' }}
@@ -68,7 +90,7 @@ export class CredentialLoginComponent implements OnInit {
     this.apId = this.route.snapshot.paramMap.get('apId') || '';
   }
 
-  onSubmit() {
+  onSubmit(passwordInput: HTMLInputElement) {
     this.loading = true;
     this.error = '';
     this.auth.credentialLogin(this.apId, this.username, this.password).subscribe({
@@ -77,11 +99,9 @@ export class CredentialLoginComponent implements OnInit {
         this.loading = false;
       },
       error: (err) => {
-        this.error =
-          err instanceof PackageSwitchError
-            ? err.message
-            : err.error?.message || 'Anmeldung fehlgeschlagen';
+        this.error = credentialLoginError(err);
         this.loading = false;
+        if (document.activeElement === document.body) passwordInput.focus();
       },
     });
   }

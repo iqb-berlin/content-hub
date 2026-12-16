@@ -511,7 +511,12 @@
 
     <!-- Action Buttons -->
     <div class="action-buttons">
-      <button class="btn btn-outline btn-sm" (click)="vm.openCodingOverlay()">
+      <button
+        #showCoding
+        class="btn btn-outline btn-sm"
+        aria-haspopup="dialog"
+        (click)="showCoding.focus(); vm.openCodingOverlay()"
+      >
         <svg class="preview-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
           <path d="M4 3h16v18H4ZM8 7h8M8 11h8M8 15h5" /></svg
         >Kodierung

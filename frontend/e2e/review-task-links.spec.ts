@@ -682,8 +682,34 @@ test('clears the task selection on booklet switch and restores it through browse
 }) => {
   await page.goto(`${baseUrl}&position=3`);
   await expectPosition(page, 3);
-  await page.getByRole('button', { name: /^Testheft wechseln, aktuell/ }).click();
-  await page.locator('.booklet-list-item').filter({ hasText: 'review-other' }).click();
+  const opener = page.getByRole('button', { name: /^Testheft wechseln, aktuell/ });
+  const dialog = page.getByRole('dialog', { name: 'Testheft wechseln' });
+  await opener.press('Enter');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('searchbox', { name: 'Testhefte durchsuchen' })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(dialog.getByRole('button', { name: 'Testheftauswahl schließen' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  await expectPosition(page, 3);
+
+  // Mouse activation need not focus buttons (for example in WebKit).
+  await page.getByRole('button', { name: '← Zurück', exact: true }).focus();
+  await opener.click();
+  const search = dialog.getByRole('searchbox', { name: 'Testhefte durchsuchen' });
+  await expect(search).toBeFocused();
+  await search.fill('review-other');
+  await expect(dialog.locator('.booklet-list-item')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+
+  await opener.press('Enter');
+  await expect(search).toHaveValue('');
+  await page.keyboard.press('Tab');
+  await expect(dialog.locator('.booklet-list-item').first()).toBeFocused();
+  await dialog.getByRole('button', { name: 'review-other' }).press('Enter');
   await expectPosition(page, 1, 1);
   await expect(page).toHaveURL(`/view/${apId}/sequence/review-other?kind=booklet`);
   await page.goBack();
