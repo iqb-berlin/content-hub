@@ -75,10 +75,6 @@ describe('AuthService', () => {
     vi.unstubAllGlobals();
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   it('only invalidates the package view when its package or reviewer changes', () => {
     localStorage.setItem('ch_token', createJwt('reviewer', 'credential', 'ap1'));
     service.trackPackageView('ap1');

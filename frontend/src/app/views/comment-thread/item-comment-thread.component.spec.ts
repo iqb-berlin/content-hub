@@ -3,12 +3,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { ItemCommentThreadComponent } from './item-comment-thread.component';
 import template from './item-comment-thread.component.html?raw';
 
+const itemTarget = { targetType: 'ITEM', unitId: 'unit-1', itemId: 'item-1' } as const;
+
 function createComponent() {
   const api = {
     getItemCommentThread: vi.fn().mockReturnValue(
       of({
         revision: '1',
-        target: { unitId: 'unit-1', itemId: 'item-1' },
+        target: itemTarget,
         visibilityMode: 'SHARED',
         comments: [],
       }),
@@ -191,7 +193,7 @@ describe('ItemCommentThreadComponent', () => {
       of({
         revision: 'new-membership',
         visibilityMode: 'GROUP',
-        target: { unitId: 'unit-1', itemId: 'item-1' },
+        target: itemTarget,
         comments: [],
         groups: [{ id: 'B', name: 'B', archived: false }],
         defaultGroupId: 'B',
@@ -223,7 +225,7 @@ describe('ItemCommentThreadComponent', () => {
         of({
           revision: '2',
           visibilityMode: 'SHARED',
-          target: { unitId: 'unit-1', itemId: 'item-1' },
+          target: itemTarget,
           comments: [],
         }),
       );
@@ -236,6 +238,35 @@ describe('ItemCommentThreadComponent', () => {
       component.ngOnDestroy();
       vi.advanceTimersByTime(16000);
       expect(api.getItemCommentThread).toHaveBeenCalledTimes(2);
+    } finally {
+      component.ngOnDestroy();
+      vi.useRealTimers();
+    }
+  });
+
+  it('times out a stalled request and recovers on the next poll without losing the draft', () => {
+    vi.useFakeTimers();
+    const { component, api } = createComponent();
+    try {
+      const stalled = new Subject<never>();
+      api.getItemCommentThread.mockReturnValueOnce(stalled);
+      component.newCommentText = 'Mein Entwurf';
+      component.loadThread();
+
+      vi.advanceTimersByTime(9_999);
+      expect(component.loading).toBe(true);
+      expect(api.getItemCommentThread).toHaveBeenCalledTimes(1);
+
+      vi.advanceTimersByTime(1);
+      expect(stalled.observed).toBe(false);
+      expect(component.loading).toBe(false);
+      expect(component.error).toBe('Kommentare konnten nicht geladen werden.');
+
+      vi.advanceTimersByTime(6_000);
+      expect(api.getItemCommentThread).toHaveBeenCalledTimes(2);
+      expect(component.snapshot?.revision).toBe('1');
+      expect(component.error).toBe('');
+      expect(component.newCommentText).toBe('Mein Entwurf');
     } finally {
       component.ngOnDestroy();
       vi.useRealTimers();
@@ -292,7 +323,7 @@ describe('ItemCommentThreadComponent', () => {
     oldSession.next({ revision: 'old-session' });
     newSession.next({
       revision: 'new-session',
-      target: { unitId: 'unit-1', itemId: 'item-1' },
+      target: itemTarget,
       visibilityMode: 'PRIVATE',
       comments: [],
     });
@@ -356,18 +387,19 @@ describe('ItemCommentThreadComponent', () => {
     expect(first.observed).toBe(false);
     first.next({
       revision: 'old',
-      target: { unitId: 'unit-1', itemId: 'item-1' },
+      target: itemTarget,
       visibilityMode: 'SHARED',
       comments: [{ id: 'old' }],
     });
     second.next({
       revision: 'new',
-      target: { unitId: 'unit-1', itemId: 'item-1' },
+      target: { ...itemTarget, itemId: 'item-2' },
       visibilityMode: 'SHARED',
       comments: [{ id: 'new' }],
     });
 
     expect(component.snapshot?.revision).toBe('new');
+    expect(component.snapshot?.target.itemId).toBe('item-2');
     expect(api.getItemCommentThread).toHaveBeenNthCalledWith(1, 'ap-1', 'unit-1', 'item-1', null);
     expect(api.getItemCommentThread).toHaveBeenNthCalledWith(2, 'ap-1', 'unit-1', 'item-2', null);
     component.ngOnDestroy();
@@ -378,7 +410,7 @@ describe('ItemCommentThreadComponent', () => {
     const response = new Subject<any>();
     component.snapshot = {
       revision: 'old',
-      target: { unitId: 'unit-1', itemId: 'item-1' },
+      target: itemTarget,
       visibilityMode: 'SHARED',
       comments: [],
     };
@@ -390,11 +422,12 @@ describe('ItemCommentThreadComponent', () => {
     expect(component.snapshot).toBeNull();
     response.next({
       revision: 'new',
-      target: { unitId: 'unit-1', itemId: 'item-1' },
+      target: { ...itemTarget, itemId: 'item-2' },
       visibilityMode: 'SHARED',
       comments: [],
     });
     expect(component.snapshot?.revision).toBe('new');
+    expect(component.snapshot?.target.itemId).toBe('item-2');
     expect(api.getItemCommentThread).toHaveBeenCalledTimes(1);
     component.toggleOpen();
     expect(api.getItemCommentThread).toHaveBeenCalledTimes(1);
@@ -418,7 +451,7 @@ describe('ItemCommentThreadComponent', () => {
     const { component } = createComponent();
     component.snapshot = {
       revision: '1',
-      target: { unitId: 'unit-1', itemId: 'item-1' },
+      target: itemTarget,
       visibilityMode: 'PRIVATE',
       comments: [
         { id: 'root', parentCommentId: null, createdAt: '2026-01-01T10:00:00Z' },
@@ -453,7 +486,7 @@ describe('ItemCommentThreadComponent', () => {
       component.countChanged.subscribe(countChanged);
       api.getItemCommentThread.mockReturnValue(
         of({
-          target: { unitId: 'unit-1', itemId: canonical },
+          target: { ...itemTarget, itemId: canonical },
           revision: 'empty',
           visibilityMode: 'SHARED',
           comments: [],
@@ -479,7 +512,7 @@ describe('ItemCommentThreadComponent', () => {
       createdAt: '2026-01-01',
     } as any;
     component.snapshot = {
-      target: { unitId: 'unit-1', itemId: 'item-1' },
+      target: itemTarget,
       revision: '1',
       visibilityMode: 'SHARED',
       comments: [original],
@@ -529,7 +562,7 @@ describe('ItemCommentThreadComponent', () => {
     api.getItemCommentThread.mockReturnValue(
       of({
         revision: '2',
-        target: { unitId: 'unit-1', itemId: 'item-1' },
+        target: itemTarget,
         visibilityMode: 'SHARED',
         comments: [{ id: 'visible' }, { id: 'deleted', isDeleted: true }],
       }),

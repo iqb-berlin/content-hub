@@ -1,4 +1,5 @@
-import { expect, Page, test } from '@playwright/test';
+import { expect, Page, test, type Route } from '@playwright/test';
+import { holdNextRequest } from './hold-next-request';
 import { createOidcAppToken, installOidcSession } from './oidc-test-session';
 import { captureView } from './diagnostics';
 
@@ -160,62 +161,48 @@ test(
   },
 );
 
+async function verifyCancelled(route: Route, json: object) {
+  // The application unsubscribes from the old request on an identity change.
+  // Some engines report the abort only after the intercepted route is released.
+  await route.fulfill({ json });
+  await expect.poll(() => route.request().failure()).not.toBeNull();
+}
+
 test('invalidates a delayed old-session thread and clears private drafts on user switch', async ({
   page,
 }) => {
-  let delayNext = false;
-  let delayed = false;
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
   let switched = false;
-  await page.route(threadUrl, async (route) => {
-    const body = snapshot(switched ? [] : [ownComment]);
-    if (delayNext) {
-      delayNext = false;
-      delayed = true;
-      await gate;
-    }
-    await route.fulfill({ json: body }).catch(() => {});
-  });
+  await page.route(threadUrl, (route) =>
+    route.fulfill({ json: snapshot(switched ? [] : [ownComment]) }),
+  );
   const panel = await open(page);
   await panel.getByPlaceholder('Kommentar zu diesem Item …').fill('Alter privater Entwurf');
   await panel.getByRole('button', { name: 'Bearbeiten', exact: true }).click();
   await panel.locator('.edit-form textarea').fill('Alte private Bearbeitung');
-  delayNext = true;
-  await expect.poll(() => delayed).toBe(true);
+  const nextPoll = await holdNextRequest(page, threadUrl);
+  const oldPoll = await nextPoll.route;
   switched = true;
   await switchSession(page);
   await expect(panel.getByPlaceholder('Kommentar zu diesem Item …')).toHaveValue('');
   await expect(panel.locator('.edit-form')).toHaveCount(0);
   await expect(panel.getByText('Noch keine Kommentare zu diesem Item.')).toBeVisible();
-  release();
+  await verifyCancelled(oldPoll, snapshot([ownComment]));
   await expect(panel.getByText('Privater Testkommentar', { exact: true })).toHaveCount(0);
 });
 
 test('drops a delayed old-session save without clearing the new users draft', async ({ page }) => {
   await page.route(threadUrl, (route) => route.fulfill({ json: snapshot() }));
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await page.route(`**/api/ap/${AP}/review/comments`, async (route) => {
-    await gate;
-    await route.fulfill({ json: { id: ownComment.id } }).catch(() => {});
-  });
+  const pendingSave = await holdNextRequest(page, `**/api/ap/${AP}/review/comments`);
   const panel = await open(page);
   await panel.getByPlaceholder('Kommentar zu diesem Item …').fill('Alter Entwurf');
-  const saveStarted = page.waitForRequest(
-    (request) => request.method() === 'POST' && request.url().endsWith('/review/comments'),
-  );
   await panel.getByRole('button', { name: 'Kommentieren', exact: true }).click();
-  await saveStarted;
+  const oldSave = await pendingSave.route;
+  expect(oldSave.request().method()).toBe('POST');
   await switchSession(page);
   await expect(panel.getByPlaceholder('Kommentar zu diesem Item …')).toHaveValue('');
   await panel.getByPlaceholder('Kommentar zu diesem Item …').fill('Neuer Entwurf');
   await expect(panel.getByRole('button', { name: 'Kommentieren', exact: true })).toBeEnabled();
-  release();
+  await verifyCancelled(oldSave, { id: ownComment.id });
   await expect(panel.getByPlaceholder('Kommentar zu diesem Item …')).toHaveValue('Neuer Entwurf');
 });
 

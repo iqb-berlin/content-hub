@@ -13,6 +13,19 @@ async function openExplorer(page: Page): Promise<void> {
   await expect(page.locator('tbody tr')).toHaveCount(2);
 }
 
+// Resolve computed colors (including color-mix) in the browser's own color space.
+function rowBackground(row: Element) {
+  const colors = new Set(
+    Array.from(row.querySelectorAll('td'), (cell) => getComputedStyle(cell).backgroundColor),
+  );
+  const canvas = document.createElement('canvas').getContext('2d')!;
+  canvas.fillStyle = 'transparent';
+  canvas.fillStyle = [...colors][0];
+  canvas.fillRect(0, 0, 1, 1);
+  const rgba = Array.from(canvas.getImageData(0, 0, 1, 1).data);
+  return { uniform: colors.size === 1, rgba };
+}
+
 test('keeps sticky cells opaque and paints complete row states while scrolling', async ({
   page,
 }, testInfo) => {
@@ -42,14 +55,15 @@ test('keeps sticky cells opaque and paints complete row states while scrolling',
   });
   const readVisualEvidence = () =>
     firstRow.evaluate((row) => {
-      const cells = Array.from(row.querySelectorAll('td'));
-      const backgrounds = cells.map((cell) => getComputedStyle(cell).backgroundColor);
       const selection = row.querySelector<HTMLElement>('td.collection-select-col');
       const position = row.querySelector<HTMLElement>('td.number-col');
       const sticky = row.querySelector<HTMLElement>(
         'td.sticky-col:not(.number-col):not(.reference-number-col)',
       );
       if (!selection || !position || !sticky) throw new Error('Sticky leading columns are missing');
+      const header = row.closest('table')?.querySelector('thead th.collection-select-col');
+      if (!header) throw new Error('Selection header is missing');
+      const headerBounds = header.getBoundingClientRect();
       const scroller = row.closest<HTMLElement>('.table-scroll');
       const selectionBounds = selection.getBoundingClientRect();
       const positionBounds = position.getBoundingClientRect();
@@ -58,8 +72,13 @@ test('keeps sticky cells opaque and paints complete row states while scrolling',
         document.elementFromPoint(bounds.left + bounds.width / 2, bounds.bottom - offset - 1),
       ).find((candidate) => candidate?.closest('td.sticky-col') === sticky);
       return {
-        backgrounds,
-        stickyBackground: getComputedStyle(sticky).backgroundColor,
+        selectionHeaderHit:
+          document
+            .elementFromPoint(
+              selectionBounds.left + selectionBounds.width / 2,
+              headerBounds.top + headerBounds.height / 2,
+            )
+            ?.closest('th') === header,
         stickyHit: Boolean(hit?.closest('td.sticky-col')),
         selectionPosition: getComputedStyle(selection).position,
         selectionLeft: selectionBounds.left,
@@ -88,17 +107,16 @@ test('keeps sticky cells opaque and paints complete row states while scrolling',
   );
   expect(visualEvidence.selectionRight).toBeLessThanOrEqual(visualEvidence.positionLeft + 1);
   expect(visualEvidence.positionRight).toBeLessThanOrEqual(visualEvidence.itemIdLeft + 1);
-  expect(new Set(visualEvidence.backgrounds).size).toBe(1);
-  expect(visualEvidence.stickyBackground).not.toBe('rgba(0, 0, 0, 0)');
+  expect(visualEvidence.selectionHeaderHit).toBe(true);
   await expect(firstRow.locator('td.tags-cell')).toHaveCSS('display', 'table-cell');
 
-  const noPreviewBackgrounds = await page
-    .locator('tbody tr.no-preview')
-    .evaluate((row) =>
-      Array.from(row.querySelectorAll('td')).map((cell) => getComputedStyle(cell).backgroundColor),
-    );
-  expect(new Set(noPreviewBackgrounds).size).toBe(1);
-  expect(noPreviewBackgrounds[0]).not.toBe('rgba(0, 0, 0, 0)');
+  const selected = await firstRow.evaluate(rowBackground);
+  const noPreview = await page.locator('tbody tr.no-preview:not(.active)').evaluate(rowBackground);
+  for (const background of [selected, noPreview]) {
+    expect(background.uniform).toBe(true);
+    expect(background.rgba[3]).toBe(255);
+  }
+  expect(selected.rgba).not.toEqual(noPreview.rgba);
 
   await captureView(page, `sticky-selected-row-${testInfo.project.name}`);
 });

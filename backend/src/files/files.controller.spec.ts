@@ -989,7 +989,12 @@ describe("FilesController", () => {
     expect(filesService.downloadForAp).toHaveBeenCalledWith("ap-1", "file-1");
   });
 
-  it("returns 304 for a matching private file ETag", async () => {
+  it.each([
+    ['"file-1-123-"'],
+    ['W/"file-1-123-"'],
+    ['"different", W/"file-1-123-"'],
+    ["*"],
+  ])("returns 304 for If-None-Match value %s", async (ifNoneMatch) => {
     const res = {
       setHeader: jest.fn(),
       send: jest.fn(),
@@ -1004,7 +1009,7 @@ describe("FilesController", () => {
       {
         apAccessLevel: "MANAGER",
         apCapabilities: ["item-explorer:edit"],
-        headers: { "if-none-match": '"file-1-123-"' },
+        headers: { "if-none-match": ifNoneMatch },
       },
       res,
     );
@@ -1013,34 +1018,6 @@ describe("FilesController", () => {
     expect(res.end).toHaveBeenCalled();
     expect(filesService.downloadForAp).not.toHaveBeenCalled();
   });
-
-  it.each([['W/"file-1-123-"'], ['"different", W/"file-1-123-"'], ["*"]])(
-    "returns 304 for If-None-Match value %s",
-    async (ifNoneMatch) => {
-      const res = {
-        setHeader: jest.fn(),
-        send: jest.fn(),
-        status: jest.fn().mockReturnThis(),
-        end: jest.fn(),
-      } as any;
-
-      await controller.download(
-        "ap-1",
-        "file-1",
-        undefined,
-        {
-          apAccessLevel: "MANAGER",
-          apCapabilities: ["item-explorer:edit"],
-          headers: { "if-none-match": ifNoneMatch },
-        },
-        res,
-      );
-
-      expect(res.status).toHaveBeenCalledWith(304);
-      expect(res.end).toHaveBeenCalled();
-      expect(filesService.downloadForAp).not.toHaveBeenCalled();
-    },
-  );
 
   it("supports inline disposition for previews", async () => {
     const res = { setHeader: jest.fn(), send: jest.fn() } as any;

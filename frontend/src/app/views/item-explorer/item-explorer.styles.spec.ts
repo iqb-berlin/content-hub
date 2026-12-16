@@ -36,38 +36,11 @@ describe('ItemExplorer shared dialog styles', () => {
     expect(tableStyles).toMatch(/\.explorer-table th\.sticky-col\s*\{[^}]*z-index:\s*40/s);
   });
 
-  it('keeps selection and position columns in a non-overlapping sticky chain', () => {
+  // The scroll regression covers selection and no-preview rows in all three engines.
+  it('applies the excluded background across unselected rows', () => {
+    expect(tableStyles).toContain('--excluded-row-background: color-mix(');
     expect(tableStyles).toMatch(
-      /\.explorer-table \.collection-select-col\s*\{[^}]*position:\s*sticky[^}]*left:\s*0[^}]*width:\s*38px/s,
-    );
-    expect(tableStyles).toMatch(
-      /\.explorer-table\.has-collection-selection \.number-col\s*\{[^}]*left:\s*38px/s,
-    );
-    expect(tableStyles).toMatch(/\.number-col\s*\{[^}]*width:\s*72px/s);
-    expect(tableStyles).toMatch(
-      /\.explorer-table th\.collection-select-col\s*\{[^}]*z-index:\s*42/s,
-    );
-  });
-
-  it('uses one opaque selection surface for sticky and scrolling cells', () => {
-    expect(tableStyles).toContain('--selected-row-background: color-mix(');
-    expect(tableStyles).toMatch(
-      /tr\.active \.sticky-col\s*\{[^}]*var\(--selected-row-background\)/s,
-    );
-    expect(tableStyles).toMatch(/tr\.active td\s*\{[^}]*var\(--selected-row-background\)/s);
-    expect(tableStyles).not.toMatch(/tr\.active td\s*\{[^}]*rgba\(/s);
-  });
-
-  it.each([
-    ['no-preview', '--no-preview-row-background'],
-    ['excluded', '--excluded-row-background'],
-  ])('uses one opaque status surface for %s rows', (rowClass, backgroundVariable) => {
-    expect(tableStyles).toContain(`${backgroundVariable}: color-mix(`);
-    expect(tableStyles).toMatch(
-      new RegExp(
-        `tr\\.${rowClass}:not\\(\\.active\\) td\\s*\\{[^}]*var\\(${backgroundVariable}\\)[^}]*!important`,
-        's',
-      ),
+      /tr\.excluded:not\(\.active\) td\s*\{[^}]*var\(--excluded-row-background\)[^}]*!important/s,
     );
   });
 

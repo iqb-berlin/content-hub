@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { of, throwError } from 'rxjs';
+import { HttpEventType } from '@angular/common/http';
+import { firstValueFrom, of, throwError } from 'rxjs';
 import { ApiService } from './api.service';
 import { Ap, User, AppSettings, ApFile } from '../models/api.models';
 
@@ -27,10 +28,6 @@ describe('ApiService', () => {
 
   afterEach(() => {
     localStorage.clear();
-  });
-
-  it('should be created', () => {
-    expect(service).toBeTruthy();
   });
 
   it('distinguishes booklet requests from legacy module requests with the same ID', () => {
@@ -90,12 +87,10 @@ describe('ApiService', () => {
       expect(httpClientMock.patch).toHaveBeenCalledWith('/api/users/1', updateData);
     });
 
-    it('should delete user', () => {
+    it('should delete user', async () => {
       httpClientMock.delete.mockReturnValue(of(null));
 
-      service.deleteUser('1').subscribe(() => {
-        expect(true).toBe(true);
-      });
+      await firstValueFrom(service.deleteUser('1'));
 
       expect(httpClientMock.delete).toHaveBeenCalledWith('/api/users/1');
     });
@@ -289,35 +284,10 @@ describe('ApiService', () => {
       expect(httpClientMock.get).toHaveBeenCalledWith('/api/ap/1');
     });
 
-    it('should create AP', () => {
-      const createData = { name: 'New AP', description: 'New Desc' };
-      httpClientMock.post.mockReturnValue(of(baseAp));
-
-      service.createAp(createData).subscribe((ap) => {
-        expect(ap).toBeTruthy();
-      });
-
-      expect(httpClientMock.post).toHaveBeenCalledWith('/api/ap', createData);
-    });
-
-    it('should update AP', () => {
-      const updateData = { name: 'Updated' };
-      const updatedAp = { ...baseAp, name: 'Updated' };
-      httpClientMock.patch.mockReturnValue(of(updatedAp));
-
-      service.updateAp('1', updateData).subscribe((ap) => {
-        expect(ap.name).toBe('Updated');
-      });
-
-      expect(httpClientMock.patch).toHaveBeenCalledWith('/api/ap/1', updateData);
-    });
-
-    it('should delete AP', () => {
+    it('should delete AP', async () => {
       httpClientMock.delete.mockReturnValue(of(null));
 
-      service.deleteAp('1').subscribe(() => {
-        expect(true).toBe(true);
-      });
+      await firstValueFrom(service.deleteAp('1'));
 
       expect(httpClientMock.delete).toHaveBeenCalledWith('/api/ap/1');
     });
@@ -357,22 +327,26 @@ describe('ApiService', () => {
       expect(httpClientMock.get).toHaveBeenCalledWith('/api/ap/ap1/files/consistency');
     });
 
-    it('should delete file', () => {
-      httpClientMock.delete.mockReturnValue(of(null));
+    it('should delete file', async () => {
+      const result = { message: 'File deleted', deletedFileIds: ['file1'] };
+      httpClientMock.delete.mockReturnValue(of(result));
 
-      service.deleteFile('ap1', 'file1').subscribe(() => {
-        expect(true).toBe(true);
-      });
+      await expect(firstValueFrom(service.deleteFile('ap1', 'file1'))).resolves.toEqual(result);
 
       expect(httpClientMock.delete).toHaveBeenCalledWith('/api/ap/ap1/files/file1');
     });
 
-    it('should bulk delete files', () => {
-      httpClientMock.post.mockReturnValue(of({ message: 'Files deleted successfully' }));
+    it('should bulk delete files', async () => {
+      const result = {
+        message: 'Files deleted',
+        deletedCount: 2,
+        deletedFileIds: ['file1', 'file2'],
+      };
+      httpClientMock.post.mockReturnValue(of(result));
 
-      service.bulkDeleteFiles('ap1', ['file1', 'file2']).subscribe(() => {
-        expect(true).toBe(true);
-      });
+      await expect(
+        firstValueFrom(service.bulkDeleteFiles('ap1', ['file1', 'file2'])),
+      ).resolves.toEqual(result);
 
       expect(httpClientMock.post).toHaveBeenCalledWith('/api/ap/ap1/files/bulk-delete', {
         fileIds: ['file1', 'file2'],
@@ -439,44 +413,24 @@ describe('ApiService', () => {
       });
     });
 
-    it('should upload files without conflict strategy query', () => {
+    it.each([
+      { options: undefined, url: '/api/ap/ap1/files/upload' },
+      {
+        options: { conflictStrategy: 'overwrite' as const },
+        url: '/api/ap/ap1/files/upload?conflictStrategy=overwrite',
+      },
+    ])('forwards progress events for $url', async ({ options, url }) => {
       const formData = new FormData();
-      httpClientMock.post.mockReturnValue(
-        of({
-          files: [],
-        }),
+      const progress = { type: HttpEventType.UploadProgress, loaded: 15, total: 30 };
+      httpClientMock.post.mockReturnValue(of(progress));
+
+      await expect(firstValueFrom(service.uploadFiles('ap1', formData, options))).resolves.toEqual(
+        progress,
       );
-
-      service.uploadFiles('ap1', formData).subscribe(() => {
-        expect(true).toBe(true);
-      });
-
-      expect(httpClientMock.post).toHaveBeenCalledWith('/api/ap/ap1/files/upload', formData, {
+      expect(httpClientMock.post).toHaveBeenCalledWith(url, formData, {
         observe: 'events',
         reportProgress: true,
       });
-    });
-
-    it('should upload files with conflict strategy query', () => {
-      const formData = new FormData();
-      httpClientMock.post.mockReturnValue(
-        of({
-          files: [],
-        }),
-      );
-
-      service.uploadFiles('ap1', formData, { conflictStrategy: 'overwrite' }).subscribe(() => {
-        expect(true).toBe(true);
-      });
-
-      expect(httpClientMock.post).toHaveBeenCalledWith(
-        '/api/ap/ap1/files/upload?conflictStrategy=overwrite',
-        formData,
-        {
-          observe: 'events',
-          reportProgress: true,
-        },
-      );
     });
 
     it('should start file processing', () => {
@@ -674,102 +628,6 @@ describe('ApiService', () => {
     });
   });
 
-  describe('AP Roles', () => {
-    it('should get AP roles', () => {
-      httpClientMock.get.mockReturnValue(of([{ userId: '1', role: 'MANAGER' }]));
-
-      service.getApRoles('ap1').subscribe((result) => {
-        expect(result).toEqual([{ userId: '1', role: 'MANAGER' }]);
-      });
-
-      expect(httpClientMock.get).toHaveBeenCalledWith('/api/ap/ap1/roles');
-    });
-
-    it('should assign AP role', () => {
-      const roleData = { userId: '1', role: 'MANAGER' };
-      httpClientMock.post.mockReturnValue(of(roleData));
-
-      service.assignApRole('ap1', roleData).subscribe((result) => {
-        expect(result).toEqual(roleData);
-      });
-
-      expect(httpClientMock.post).toHaveBeenCalledWith('/api/ap/ap1/roles', roleData);
-    });
-
-    it('should remove AP role', () => {
-      httpClientMock.delete.mockReturnValue(of(null));
-
-      service.removeApRole('ap1', 'user1').subscribe(() => {
-        expect(true).toBe(true);
-      });
-
-      expect(httpClientMock.delete).toHaveBeenCalledWith('/api/ap/ap1/roles/user1');
-    });
-  });
-
-  describe('AP Access', () => {
-    it('should get access config', () => {
-      const accessConfig = { id: '1', accessModel: 'PUBLIC' };
-      httpClientMock.get.mockReturnValue(of(accessConfig));
-
-      service.getAccessConfig('ap1').subscribe((result) => {
-        expect(result).toEqual(accessConfig);
-      });
-
-      expect(httpClientMock.get).toHaveBeenCalledWith('/api/ap/ap1/access');
-    });
-
-    it('should update access config', () => {
-      const configData = { accessModel: 'PRIVATE' };
-      httpClientMock.put.mockReturnValue(of(configData));
-
-      service.updateAccessConfig('ap1', configData).subscribe((result) => {
-        expect(result).toEqual(configData);
-      });
-
-      expect(httpClientMock.put).toHaveBeenCalledWith('/api/ap/ap1/access', configData);
-    });
-
-    it('should upload credentials', () => {
-      const credentials = [{ username: 'user1', password: 'pass' }];
-      httpClientMock.post.mockReturnValue(of({}));
-
-      service.uploadCredentials('ap1', credentials).subscribe(() => {
-        expect(true).toBe(true);
-      });
-
-      expect(httpClientMock.post).toHaveBeenCalledWith(
-        '/api/ap/ap1/access/credentials?mode=replace',
-        { credentials },
-      );
-    });
-
-    it('should upload credentials with append mode', () => {
-      const credentials = [{ username: 'user1', password: 'pass' }];
-      httpClientMock.post.mockReturnValue(of({}));
-
-      service.uploadCredentials('ap1', credentials, 'append').subscribe(() => {
-        expect(true).toBe(true);
-      });
-
-      expect(httpClientMock.post).toHaveBeenCalledWith(
-        '/api/ap/ap1/access/credentials?mode=append',
-        { credentials },
-      );
-    });
-
-    it('should update metadata columns', () => {
-      const columns = ['col1', 'col2'];
-      httpClientMock.put.mockReturnValue(of({}));
-
-      service.updateMetadataColumns('ap1', columns).subscribe(() => {
-        expect(true).toBe(true);
-      });
-
-      expect(httpClientMock.put).toHaveBeenCalledWith('/api/ap/ap1/metadata-columns', columns);
-    });
-  });
-
   describe('Snapshots', () => {
     it('should get snapshot diff', () => {
       httpClientMock.get.mockReturnValue(of({ changes: [] }));
@@ -945,12 +803,11 @@ describe('ApiService', () => {
       expect(httpClientMock.get).toHaveBeenNthCalledWith(2, '/api/view/ap');
     });
 
-    it('should get AP start page', () => {
-      httpClientMock.get.mockReturnValue(of({}));
+    it('should get AP start page', async () => {
+      const page = { id: 'ap1', name: 'Package', units: [{ id: 'unit1' }], sequences: [] };
+      httpClientMock.get.mockReturnValue(of(page));
 
-      service.getApStartPage('ap1').subscribe(() => {
-        expect(true).toBe(true);
-      });
+      await expect(firstValueFrom(service.getApStartPage('ap1'))).resolves.toEqual(page);
 
       expect(httpClientMock.get).toHaveBeenCalledWith('/api/view/ap/ap1');
     });
@@ -1283,15 +1140,17 @@ describe('ApiService', () => {
       );
     });
 
-    it('should upload empirical difficulties in draft mode with baseVersion', () => {
-      httpClientMock.post.mockReturnValue(of({ updated: 0, failed: [], successes: [] }));
-
+    it('should upload empirical difficulties in draft mode with baseVersion', async () => {
+      const result = { updated: 1, failed: [], successes: [{ itemId: 'x' }] };
+      httpClientMock.post.mockReturnValue(of(result));
       const file = new File(['item;est\nx;1'], 'data.csv', { type: 'text/csv' });
-      service
-        .uploadEmpiricalDifficulties('ap1', file, { draft: true, baseVersion: 12 })
-        .subscribe(() => {
-          expect(true).toBe(true);
-        });
+
+      const upload = service.uploadEmpiricalDifficulties('ap1', file, {
+        draft: true,
+        baseVersion: 12,
+      });
+      await expect(firstValueFrom(upload)).resolves.toEqual(result);
+      expect(httpClientMock.post.mock.calls[0][1].get('file')).toBe(file);
 
       expect(httpClientMock.post).toHaveBeenCalledWith(
         '/api/ap/ap1/items/upload-empirical-difficulty?draft=true&baseVersion=12',
@@ -1299,25 +1158,25 @@ describe('ApiService', () => {
       );
     });
 
-    it('should clear empirical difficulties in draft mode with baseVersion', () => {
+    it('should clear empirical difficulties in draft mode with baseVersion', async () => {
       httpClientMock.delete.mockReturnValue(of({ success: true }));
 
-      service.clearEmpiricalDifficulties('ap1', { draft: true, baseVersion: 9 }).subscribe(() => {
-        expect(true).toBe(true);
-      });
+      const cleared = service.clearEmpiricalDifficulties('ap1', { draft: true, baseVersion: 9 });
+      await expect(firstValueFrom(cleared)).resolves.toEqual({ success: true });
 
       expect(httpClientMock.delete).toHaveBeenCalledWith(
         '/api/ap/ap1/items/empirical-difficulty?draft=true&baseVersion=9',
       );
     });
 
-    it('should save response state', () => {
+    it('should save response state', async () => {
       const responseData = { value: 'test' };
-      httpClientMock.post.mockReturnValue(of({}));
+      const saved = { id: 'state1', itemId: 'item1', unitId: 'unit1', responseData };
+      httpClientMock.post.mockReturnValue(of(saved));
 
-      service.saveResponseState('ap1', 'item1', 'unit1', responseData).subscribe(() => {
-        expect(true).toBe(true);
-      });
+      await expect(
+        firstValueFrom(service.saveResponseState('ap1', 'item1', 'unit1', responseData)),
+      ).resolves.toEqual(saved);
 
       expect(httpClientMock.post).toHaveBeenCalledWith('/api/ap/ap1/items/item1/response-state', {
         unitId: 'unit1',
@@ -1337,12 +1196,12 @@ describe('ApiService', () => {
       );
     });
 
-    it('should delete response state', () => {
-      httpClientMock.delete.mockReturnValue(of({}));
+    it('should delete response state', async () => {
+      httpClientMock.delete.mockReturnValue(of({ success: false }));
 
-      service.deleteResponseState('ap1', 'item1', 'unit1').subscribe(() => {
-        expect(true).toBe(true);
-      });
+      await expect(
+        firstValueFrom(service.deleteResponseState('ap1', 'item1', 'unit1')),
+      ).resolves.toEqual({ success: false });
 
       expect(httpClientMock.delete).toHaveBeenCalledWith(
         '/api/ap/ap1/items/item1/response-state?unitId=unit1',

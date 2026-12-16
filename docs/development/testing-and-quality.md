@@ -108,7 +108,7 @@ in this suite; service, authentication,
 and database E2E tests remain responsible for those layers. The suite also checks
 the generated OpenAPI date schemas and permission checks when review settings change.
 
-`frontend/src/app/core/services/api-acp-contract.spec.ts` uses Angular's HTTP test
+`frontend/src/app/core/services/api-ap-contract.spec.ts` uses Angular's HTTP test
 backend to check request methods and payloads, nullable fields, role response
 shapes, credential import counters, and propagation of HTTP 400/403 responses.
 
