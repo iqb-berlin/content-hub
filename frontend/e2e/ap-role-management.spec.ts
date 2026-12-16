@@ -1,12 +1,13 @@
 import { expect, test } from '@playwright/test';
 import { installOidcSession } from './oidc-test-session';
+import { captureView } from './diagnostics';
 
 const apId = '10000000-0000-4000-8000-000000000201';
 const managerId = '10000000-0000-4000-8000-000000000002';
 
 test('aligns roles and supports inline changes, errors, adding and removing people', async ({
   page,
-}, testInfo) => {
+}) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await installOidcSession(page, managerId, 'e2e-manager');
   const users = [
@@ -77,20 +78,14 @@ test('aligns roles and supports inline changes, errors, adding and removing peop
   await expect(
     add.getByLabel('Person', { exact: true }).locator('option[value="third"]'),
   ).toHaveCount(1);
-  await testInfo.attach('role-management', {
-    body: await section.screenshot(),
-    contentType: 'image/png',
-  });
+  await captureView(section, 'role-management');
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(row.getByRole('combobox')).toBeVisible();
   const nameWidth = await row
     .getByRole('rowheader')
     .evaluate((element) => element.getBoundingClientRect().width);
   expect(nameWidth).toBeGreaterThan(250);
-  await testInfo.attach('role-management-narrow', {
-    body: await section.screenshot(),
-    contentType: 'image/png',
-  });
+  await captureView(section, 'role-management-narrow');
 });
 
 test('lets a non-admin manager save capabilities using the real authorization checks', async ({

@@ -1,22 +1,10 @@
 import { expect, Page, test } from '@playwright/test';
 import { createOidcAppToken, installOidcSession } from './oidc-test-session';
+import { captureView } from './diagnostics';
 
 test.use({ viewport: { width: 1440, height: 1000 } });
 
-test.afterEach(async ({ page }, testInfo) => {
-  const panel = page.getByRole('region', { name: 'Kommentare zum ausgewählten Item' });
-  if (await panel.isVisible()) {
-    await testInfo.attach('comment-panel', {
-      body: await panel.screenshot(),
-      contentType: 'image/png',
-    });
-  }
-  await testInfo.attach('comment-ui', {
-    body: await page.screenshot({ fullPage: true }),
-    contentType: 'image/png',
-  });
-});
-
+const chromiumOnPr = { tag: '@chromium-on-pr' };
 const AP = '10000000-0000-4000-8000-000000000201';
 const MANAGER = '10000000-0000-4000-8000-000000000002';
 const VIEWER = '10000000-0000-4000-8000-000000000003';
@@ -69,102 +57,108 @@ async function switchSession(page: Page) {
   await other.close();
 }
 
-test('disables comment filtering on initial count failure and recovers automatically', async ({
-  page,
-}) => {
-  let failing = true;
-  let swapped = false;
-  await page.route(countsUrl, (route) =>
-    failing
-      ? route.fulfill({ status: 503, json: { message: 'Count service unavailable' } })
-      : route.fulfill({
-          json: {
-            revision: '2',
-            counts: [
-              { unitId: 'MDB007', itemId: '01', count: swapped ? 0 : 1 },
-              { unitId: 'MDB007', itemId: 'G', count: swapped ? 1 : 0 },
-            ],
-          },
-        }),
-  );
-  await open(page, false);
-  const filter = page.getByLabel('Nach Kommentarstatus filtern');
-  await expect(filter).toBeDisabled();
-  await expect(page.getByText('Kommentaranzahlen konnten nicht geladen werden.')).toBeVisible();
-  failing = false;
-  await expect(filter).toBeEnabled();
-  await expect(page.getByText('Kommentaranzahlen konnten nicht geladen werden.')).toHaveCount(0);
-  await filter.selectOption('with');
-  await expect(page.locator('tbody tr')).toHaveCount(1);
-  await expect(page.locator('tbody tr')).toContainText('MDB00701');
-  await filter.selectOption('without');
-  await expect(page.locator('tbody tr')).toHaveCount(1);
-  await expect(page.locator('tbody tr')).toContainText('MDB007G');
-  await filter.selectOption('');
-  await expect(page.locator('tbody tr')).toHaveCount(2);
-  await filter.selectOption('with');
-  swapped = true;
-  await expect(page.locator('tbody tr')).toHaveText([/MDB007G/]);
-  await filter.selectOption('');
-  await expect(page.getByRole('button', { name: '↻ Kommentare', exact: true })).toHaveCount(0);
-});
+test(
+  'disables comment filtering on initial count failure and recovers automatically',
+  chromiumOnPr,
+  async ({ page }) => {
+    let failing = true;
+    let swapped = false;
+    await page.route(countsUrl, (route) =>
+      failing
+        ? route.fulfill({ status: 503, json: { message: 'Count service unavailable' } })
+        : route.fulfill({
+            json: {
+              revision: '2',
+              counts: [
+                { unitId: 'MDB007', itemId: '01', count: swapped ? 0 : 1 },
+                { unitId: 'MDB007', itemId: 'G', count: swapped ? 1 : 0 },
+              ],
+            },
+          }),
+    );
+    await open(page, false);
+    const filter = page.getByLabel('Nach Kommentarstatus filtern');
+    await expect(filter).toBeDisabled();
+    await expect(page.getByText('Kommentaranzahlen konnten nicht geladen werden.')).toBeVisible();
+    failing = false;
+    await expect(filter).toBeEnabled();
+    await expect(page.getByText('Kommentaranzahlen konnten nicht geladen werden.')).toHaveCount(0);
+    await filter.selectOption('with');
+    await expect(page.locator('tbody tr')).toHaveCount(1);
+    await expect(page.locator('tbody tr')).toContainText('MDB00701');
+    await filter.selectOption('without');
+    await expect(page.locator('tbody tr')).toHaveCount(1);
+    await expect(page.locator('tbody tr')).toContainText('MDB007G');
+    await filter.selectOption('');
+    await expect(page.locator('tbody tr')).toHaveCount(2);
+    await filter.selectOption('with');
+    swapped = true;
+    await expect(page.locator('tbody tr')).toHaveText([/MDB007G/]);
+    await filter.selectOption('');
+    await expect(page.getByRole('button', { name: '↻ Kommentare', exact: true })).toHaveCount(0);
+  },
+);
 
-test('clears differing thread errors after automatic recovery and preserves the draft', async ({
-  page,
-}) => {
-  let message = 'Erster Ladefehler';
-  await page.route(threadUrl, (route) =>
-    message
-      ? route.fulfill({ status: 503, json: { message } })
-      : route.fulfill({ json: snapshot() }),
-  );
-  const panel = await open(page);
-  await expect(panel.getByText(message, { exact: true })).toBeVisible();
-  await panel.getByPlaceholder('Kommentar zu diesem Item …').fill('Entwurf bleibt erhalten');
-  message = 'Zweiter Ladefehler';
-  await expect(panel.getByText(message, { exact: true })).toBeVisible();
-  message = '';
-  await expect(panel.locator('.alert-error')).toHaveCount(0);
-  await expect(panel.getByRole('button', { name: 'Kommentare erneut laden' })).toHaveCount(0);
-  await expect(panel.getByPlaceholder('Kommentar zu diesem Item …')).toHaveValue(
-    'Entwurf bleibt erhalten',
-  );
-});
+test(
+  'clears differing thread errors after automatic recovery and preserves the draft',
+  chromiumOnPr,
+  async ({ page }) => {
+    let message = 'Erster Ladefehler';
+    await page.route(threadUrl, (route) =>
+      message
+        ? route.fulfill({ status: 503, json: { message } })
+        : route.fulfill({ json: snapshot() }),
+    );
+    const panel = await open(page);
+    await expect(panel.getByText(message, { exact: true })).toBeVisible();
+    await panel.getByPlaceholder('Kommentar zu diesem Item …').fill('Entwurf bleibt erhalten');
+    message = 'Zweiter Ladefehler';
+    await expect(panel.getByText(message, { exact: true })).toBeVisible();
+    message = '';
+    await expect(panel.locator('.alert-error')).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: 'Kommentare erneut laden' })).toHaveCount(0);
+    await expect(panel.getByPlaceholder('Kommentar zu diesem Item …')).toHaveValue(
+      'Entwurf bleibt erhalten',
+    );
+  },
+);
 
-test('keeps edit and reply forms when a poll removes their comment and preserves conflict feedback', async ({
-  page,
-}) => {
-  let comments: object[] = [ownComment];
-  let loads = 0;
-  await page.route(threadUrl, (route) => {
-    loads += 1;
-    return route.fulfill({ json: snapshot(comments) });
-  });
-  await page.route(`**/api/ap/${AP}/review/comments/${ownComment.id}`, (route) =>
-    route.fulfill({ status: 409, json: { message: 'Versionskonflikt aus UI-Test' } }),
-  );
-  const panel = await open(page);
-  await panel.getByRole('button', { name: 'Antworten', exact: true }).click();
-  await panel.getByPlaceholder('Antwort schreiben …').fill('Antwortentwurf');
-  await panel.getByRole('button', { name: 'Bearbeiten', exact: true }).click();
-  await panel.locator('.edit-form textarea').fill('Bearbeitungsentwurf');
-  const previousLoads = loads;
-  comments = [];
-  await expect.poll(() => loads).toBeGreaterThan(previousLoads);
-  await expect(page.getByRole('button', { name: /Kommentare \(0\)/ })).toBeVisible();
-  await expect(panel.locator('.edit-form textarea')).toHaveValue('Bearbeitungsentwurf');
-  await expect(panel.getByPlaceholder('Antwort schreiben …')).toHaveValue('Antwortentwurf');
-  const patch = page.waitForRequest(
-    (request) => request.method() === 'PATCH' && request.url().endsWith(ownComment.id),
-  );
-  await panel.locator('.edit-form').getByRole('button', { name: 'Speichern' }).click();
-  expect((await patch).postDataJSON()).toMatchObject({ version: 1 });
-  await expect(panel.getByText('Versionskonflikt aus UI-Test')).toBeVisible();
-  const conflictLoads = loads;
-  await expect.poll(() => loads).toBeGreaterThan(conflictLoads);
-  await expect(panel.getByText('Versionskonflikt aus UI-Test')).toBeVisible();
-  await expect(panel.locator('.edit-form textarea')).toHaveValue('Bearbeitungsentwurf');
-});
+test(
+  'keeps edit and reply forms when a poll removes their comment and preserves conflict feedback',
+  chromiumOnPr,
+  async ({ page }) => {
+    let comments: object[] = [ownComment];
+    let loads = 0;
+    await page.route(threadUrl, (route) => {
+      loads += 1;
+      return route.fulfill({ json: snapshot(comments) });
+    });
+    await page.route(`**/api/ap/${AP}/review/comments/${ownComment.id}`, (route) =>
+      route.fulfill({ status: 409, json: { message: 'Versionskonflikt aus UI-Test' } }),
+    );
+    const panel = await open(page);
+    await panel.getByRole('button', { name: 'Antworten', exact: true }).click();
+    await panel.getByPlaceholder('Antwort schreiben …').fill('Antwortentwurf');
+    await panel.getByRole('button', { name: 'Bearbeiten', exact: true }).click();
+    await panel.locator('.edit-form textarea').fill('Bearbeitungsentwurf');
+    const previousLoads = loads;
+    comments = [];
+    await expect.poll(() => loads).toBeGreaterThan(previousLoads);
+    await expect(page.getByRole('button', { name: /Kommentare \(0\)/ })).toBeVisible();
+    await expect(panel.locator('.edit-form textarea')).toHaveValue('Bearbeitungsentwurf');
+    await expect(panel.getByPlaceholder('Antwort schreiben …')).toHaveValue('Antwortentwurf');
+    const patch = page.waitForRequest(
+      (request) => request.method() === 'PATCH' && request.url().endsWith(ownComment.id),
+    );
+    await panel.locator('.edit-form').getByRole('button', { name: 'Speichern' }).click();
+    expect((await patch).postDataJSON()).toMatchObject({ version: 1 });
+    await expect(panel.getByText('Versionskonflikt aus UI-Test')).toBeVisible();
+    const conflictLoads = loads;
+    await expect.poll(() => loads).toBeGreaterThan(conflictLoads);
+    await expect(panel.getByText('Versionskonflikt aus UI-Test')).toBeVisible();
+    await expect(panel.locator('.edit-form textarea')).toHaveValue('Bearbeitungsentwurf');
+  },
+);
 
 test('invalidates a delayed old-session thread and clears private drafts on user switch', async ({
   page,
@@ -225,62 +219,66 @@ test('drops a delayed old-session save without clearing the new users draft', as
   await expect(panel.getByPlaceholder('Kommentar zu diesem Item …')).toHaveValue('Neuer Entwurf');
 });
 
-test('retries manually without losing the draft and removes the retry button on success', async ({
-  page,
-}) => {
-  let failing = true;
-  await page.route(threadUrl, (route) =>
-    failing
-      ? route.fulfill({ status: 503, json: { message: 'Manuell erneut versuchen' } })
-      : route.fulfill({ json: snapshot() }),
-  );
-  const panel = await open(page);
-  await expect(panel.getByText('Manuell erneut versuchen', { exact: true })).toBeVisible();
-  await panel.getByPlaceholder('Kommentar zu diesem Item …').fill('Manueller Wiederholungsentwurf');
-  failing = false;
-  await panel.getByRole('button', { name: 'Kommentare erneut laden' }).click();
-  await expect(panel.locator('.alert-error')).toHaveCount(0);
-  await expect(panel.getByRole('button', { name: 'Kommentare erneut laden' })).toHaveCount(0);
-  await expect(panel.getByPlaceholder('Kommentar zu diesem Item …')).toHaveValue(
-    'Manueller Wiederholungsentwurf',
-  );
-});
+test(
+  'retries manually without losing the draft and removes the retry button on success',
+  chromiumOnPr,
+  async ({ page }) => {
+    let failing = true;
+    await page.route(threadUrl, (route) =>
+      failing
+        ? route.fulfill({ status: 503, json: { message: 'Manuell erneut versuchen' } })
+        : route.fulfill({ json: snapshot() }),
+    );
+    const panel = await open(page);
+    await expect(panel.getByText('Manuell erneut versuchen', { exact: true })).toBeVisible();
+    await panel
+      .getByPlaceholder('Kommentar zu diesem Item …')
+      .fill('Manueller Wiederholungsentwurf');
+    failing = false;
+    await panel.getByRole('button', { name: 'Kommentare erneut laden' }).click();
+    await expect(panel.locator('.alert-error')).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: 'Kommentare erneut laden' })).toHaveCount(0);
+    await expect(panel.getByPlaceholder('Kommentar zu diesem Item …')).toHaveValue(
+      'Manueller Wiederholungsentwurf',
+    );
+  },
+);
 
-test('times out a hanging thread request and recovers on the next automatic refresh', async ({
-  page,
-}) => {
-  let first = true;
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await page.route(threadUrl, async (route) => {
-    if (first) {
-      first = false;
-      await gate;
-    }
-    await route.fulfill({ json: snapshot() }).catch(() => {});
-  });
-  const panel = await open(page);
-  await expect(panel.getByText('Kommentare werden geladen …')).toBeVisible();
-  await panel
-    .getByPlaceholder('Kommentar zu diesem Item …')
-    .fill('Entwurf trotz Zeitüberschreitung');
-  await expect(
-    panel.getByText('Kommentare konnten nicht geladen werden.', { exact: true }),
-  ).toBeVisible({ timeout: 15_000 });
-  release();
-  await expect(panel.locator('.alert-error')).toHaveCount(0);
-  await expect(panel.getByText('Noch keine Kommentare zu diesem Item.')).toBeVisible();
-  await expect(panel.getByPlaceholder('Kommentar zu diesem Item …')).toHaveValue(
-    'Entwurf trotz Zeitüberschreitung',
-  );
-});
+test(
+  'times out a hanging thread request and recovers on the next automatic refresh',
+  chromiumOnPr,
+  async ({ page }) => {
+    let first = true;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(threadUrl, async (route) => {
+      if (first) {
+        first = false;
+        await gate;
+      }
+      await route.fulfill({ json: snapshot() }).catch(() => {});
+    });
+    const panel = await open(page);
+    await expect(panel.getByText('Kommentare werden geladen …')).toBeVisible();
+    await panel
+      .getByPlaceholder('Kommentar zu diesem Item …')
+      .fill('Entwurf trotz Zeitüberschreitung');
+    await expect(
+      panel.getByText('Kommentare konnten nicht geladen werden.', { exact: true }),
+    ).toBeVisible({ timeout: 15_000 });
+    release();
+    await expect(panel.locator('.alert-error')).toHaveCount(0);
+    await expect(panel.getByText('Noch keine Kommentare zu diesem Item.')).toBeVisible();
+    await expect(panel.getByPlaceholder('Kommentar zu diesem Item …')).toHaveValue(
+      'Entwurf trotz Zeitüberschreitung',
+    );
+  },
+);
 
 for (const height of [720, 600]) {
-  test(`keeps item rows clickable with a count error at 1280x${height}`, async ({
-    page,
-  }, testInfo) => {
+  test(`keeps item rows clickable with a count error at 1280x${height}`, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height });
     let failing = true;
     await page.route(countsUrl, (route) =>
@@ -299,10 +297,7 @@ for (const height of [720, 600]) {
       .locator('.table-scroll')
       .evaluate((element) => element.clientHeight);
     expect(heightOfTable).toBeGreaterThanOrEqual(180);
-    await testInfo.attach(`reachable-rows-1280x${height}`, {
-      body: await page.screenshot(),
-      contentType: 'image/png',
-    });
+    await captureView(page, `reachable-rows-1280x${height}`);
     failing = false;
     await page
       .locator('.table-panel')

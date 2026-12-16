@@ -1,5 +1,6 @@
 import { expect, Page, test } from '@playwright/test';
 import { createOidcAppToken, installOidcSession } from './oidc-test-session';
+import { captureView } from './diagnostics';
 
 const AP_ID = '10000000-0000-4000-8000-000000000201';
 const MANAGER_ID = '10000000-0000-4000-8000-000000000002';
@@ -159,7 +160,7 @@ test('shows only the existing player preview in fullscreen and restores the expl
 
 test('shrinks narrow metadata immediately with keyboard and pointer after resizing the viewport', async ({
   page,
-}, info) => {
+}) => {
   await openExplorer(page);
   await page.locator('.explorer-table tbody tr').first().click();
   await page.getByRole('button', { name: 'Metadaten', exact: true }).click();
@@ -181,7 +182,7 @@ test('shrinks narrow metadata immediately with keyboard and pointer after resizi
   await page.mouse.move(bounds!.x + 44, bounds!.y + 100);
   await page.mouse.up();
   await expect(drawer).toHaveCSS('width', '350px');
-  await page.screenshot({ path: info.outputPath('narrow-metadata.png'), fullPage: true });
+  await captureView(page, 'narrow-metadata.png');
 });
 
 test('keeps global save shortcuts out of a pending native dialog even when focus leaves its disabled controls', async ({
@@ -254,7 +255,7 @@ test('keeps global save shortcuts out of a pending native dialog even when focus
         page.getByRole('heading', { name: 'Änderungsübersicht vor Speichern' }),
       ).toHaveCount(0);
     }
-    await page.screenshot({ path: info.outputPath('pending-dialog.png'), fullPage: true });
+    await captureView(page, 'pending-dialog.png');
   } finally {
     release();
   }

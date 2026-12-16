@@ -1,6 +1,7 @@
 import { expect, Page, test } from '@playwright/test';
 import { journeyUnitId, journeyUnitName } from '../../test-fixtures/browser-journey-package';
 import { installOidcSession } from './oidc-test-session';
+import { captureView } from './diagnostics';
 
 test.use({ actionTimeout: 15_000 });
 
@@ -116,7 +117,7 @@ test('unit navigation renders real ASPECT content and applies display modes', as
 
 test('item preview omits player arrows and explorer navigation keeps selection and coding aligned', async ({
   page,
-}, testInfo) => {
+}) => {
   await installOidcSession(page, managerId, 'e2e-manager');
   await page.goto(`/view/${unitAp}/item-explorer`);
   const choiceRow = page.locator('#item-explorer-row-journey-choice');
@@ -166,15 +167,12 @@ test('item preview omits player arrows and explorer navigation keeps selection a
   await page.getByRole('button', { name: 'Kodierung', exact: true }).click();
   await expect(page.getByRole('heading', { name: /Kodiervariable.*WAHL/ })).toBeVisible();
   await expect(page.getByRole('heading', { name: /Kodiervariable.*FAHRT/ })).toHaveCount(0);
-  await page.screenshot({
-    path: testInfo.outputPath('item-preview-navigation.png'),
-    fullPage: true,
-  });
+  await captureView(page, 'item-preview-navigation.png');
 });
 
 test('regular multi-page flow retains answers and captures the selected item context', async ({
   page,
-}, testInfo) => {
+}) => {
   await installOidcSession(page, managerId, 'e2e-manager');
   await page.route(`**/api/view/ap/${unitAp}`, async (route) => {
     const response = await route.fetch();
@@ -229,9 +227,7 @@ test('regular multi-page flow retains answers and captures the selected item con
   await page.getByRole('button', { name: 'Musterlösung ausblenden', exact: true }).click();
   await expect(previous).toBeEnabled();
   await expect(player.getByRole('textbox')).toHaveValue('Fahrrad');
-  await page
-    .locator('.player-container')
-    .screenshot({ path: testInfo.outputPath('multi-page-flow.png') });
+  await captureView(page.locator('.player-container'), 'multi-page-flow.png');
   await page.getByRole('button', { name: 'Kodierung', exact: true }).click();
   await expect(page.getByRole('heading', { name: /Kodiervariable.*FAHRT/ })).toBeVisible();
   await page.getByRole('button', { name: /Schließen/ }).click();
@@ -249,10 +245,7 @@ test('regular multi-page flow retains answers and captures the selected item con
   await expect(page.getByText(/Übernommener Vorschaukontext\./)).toBeVisible();
   await expect(transportRow).toHaveAttribute('aria-selected', 'true');
   await expect(player.locator('aspect-page-nav-button')).toHaveCount(0);
-  await page.screenshot({
-    path: testInfo.outputPath('multi-page-flow-context.png'),
-    fullPage: true,
-  });
+  await captureView(page, 'multi-page-flow-context.png');
 });
 
 test('coding draft, publish and reader perspective remain consistent', async ({

@@ -9,6 +9,7 @@ import {
   persistentMediaVisibilityDefinition,
   responseVisibilityDefinition,
 } from './fixtures/conditional-visibility';
+import { captureView } from './diagnostics';
 
 const AP_ID = '10000000-0000-4000-8000-000000000101';
 const playerHtml = readFileSync(join(__dirname, '../tmp/aspect-3.0.1.html'), 'utf8');
@@ -94,7 +95,7 @@ async function openPreview(
 
 test('real Aspect switches stimulus A → B → A and blocks synthetic answer saving', async ({
   page,
-}, info) => {
+}) => {
   await openPreview(page);
   const frame = page.frameLocator('iframe.player-iframe');
   for (const [row, visible, hidden] of [
@@ -114,7 +115,7 @@ test('real Aspect switches stimulus A → B → A and blocks synthetic answer sa
   await expect(
     page.getByRole('button', { name: 'Player-Eingaben speichern …', exact: true }),
   ).toBeDisabled();
-  await page.screenshot({ path: info.outputPath('conditional-stimulus.png'), fullPage: true });
+  await captureView(page, 'conditional-stimulus.png');
 });
 
 test('regular flow can leave a hidden first page for its only visible task page', async ({

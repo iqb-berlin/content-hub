@@ -1,5 +1,7 @@
 import { expect, Page, test } from '@playwright/test';
 import { installOidcSession } from './oidc-test-session';
+import { captureView } from './diagnostics';
+import { holdNextRequest } from './hold-next-request';
 
 const AP_ID = '10000000-0000-4000-8000-000000000101';
 const MANAGER_ID = '10000000-0000-4000-8000-000000000002';
@@ -100,24 +102,10 @@ test('loads direct, fallback, partial-credit and legacy response states through 
 
 test('cancels stale selections during a rapid unit switch', async ({ page }) => {
   await loginAsManager(page);
-  await page.route(`**/api/ap/${AP_ID}/files/unit-view/**`, async (route) => {
-    const pathname = new URL(route.request().url()).pathname;
-    if (pathname.endsWith('/unit-view/u1')) {
-      await new Promise((resolve) => setTimeout(resolve, 2400));
-    }
-    try {
-      await route.continue();
-    } catch {
-      // An aborted stale request is an expected switchMap outcome.
-    }
-  });
+  const first = await holdNextRequest(page, `**/api/ap/${AP_ID}/files/unit-view/u1*`);
   await openExplorer(page);
-
-  const firstUnitRequest = page.waitForRequest((request) =>
-    new URL(request.url()).pathname.endsWith('/unit-view/u1'),
-  );
   await page.locator(rowIds.direct).click();
-  await firstUnitRequest;
+  const route = await first.route;
   await expect(page.locator('.slow-load-hint')).toBeVisible();
 
   const secondUnitResponse = page.waitForResponse((response) =>
@@ -132,7 +120,9 @@ test('cancels stale selections during a rapid unit switch', async ({ page }) => 
     'Player-Vorschau für Item i5',
   );
 
-  await page.waitForTimeout(1000);
+  // The old load must be cancelled when switching to another unit.
+  await route.continue();
+  await expect.poll(() => route.request().failure()).not.toBeNull();
   await expect(page.locator(rowIds.secondUnit)).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('iframe.player-iframe')).toHaveAttribute(
     'title',
@@ -142,25 +132,20 @@ test('cancels stale selections during a rapid unit switch', async ({ page }) => 
 
 test('does not retain unit-view or asset failures and recovers on retry', async ({ page }) => {
   await loginAsManager(page);
-  let failUnitView = true;
+  const first = await holdNextRequest(page, `**/api/ap/${AP_ID}/files/unit-view/u1*`);
   let firstUnitRequests = 0;
-  await page.route(`**/api/ap/${AP_ID}/files/unit-view/u1*`, async (route) => {
-    firstUnitRequests += 1;
-    if (failUnitView) {
-      await new Promise((resolve) => setTimeout(resolve, 2400));
-      await route.fulfill({
-        status: 503,
-        contentType: 'application/json',
-        body: JSON.stringify({ message: 'Synthetic unit-view failure' }),
-      });
-      return;
-    }
-    await route.continue();
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/unit-view/u1')) firstUnitRequests += 1;
   });
   await openExplorer(page);
 
   await page.locator(rowIds.direct).click();
   await expect(page.locator('.slow-load-hint')).toBeVisible();
+  const route = await first.route;
+  await route.fulfill({
+    status: 503,
+    json: { message: 'Synthetic unit-view failure' },
+  });
   await expect(
     page
       .locator('.player-container .empty-state')
@@ -169,7 +154,6 @@ test('does not retain unit-view or asset failures and recovers on retry', async 
   await expect(page.locator('.slow-load-hint')).toBeHidden();
   await expect(page.locator('iframe.player-iframe')).toHaveCount(0);
 
-  failUnitView = false;
   await page.locator(rowIds.secondUnit).click();
   await expect(page.locator('iframe.player-iframe')).toHaveAttribute(
     'title',
@@ -281,10 +265,7 @@ test('renders the preview without document overflow on desktop and narrow screen
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1))
     .toBe(true);
-  await page.screenshot({
-    path: '/tmp/content-hub-item-explorer-desktop.png',
-    fullPage: true,
-  });
+  await captureView(page, 'content-hub-item-explorer-desktop.png');
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('.preview-panel')).toBeVisible();
@@ -295,10 +276,7 @@ test('renders the preview without document overflow on desktop and narrow screen
   expect(previewBounds).not.toBeNull();
   expect(previewBounds!.x).toBeGreaterThanOrEqual(0);
   expect(previewBounds!.x + previewBounds!.width).toBeLessThanOrEqual(391);
-  await page.screenshot({
-    path: '/tmp/content-hub-item-explorer-mobile.png',
-    fullPage: true,
-  });
+  await captureView(page, 'content-hub-item-explorer-mobile.png');
 });
 
 // Coding, draft/published separation and reader reload are exercised on all

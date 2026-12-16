@@ -7,6 +7,7 @@ import {
 } from '../../test-fixtures/browser-journey-package';
 import { persistentMediaVisibilityDefinition } from './fixtures/conditional-visibility';
 import { installOidcSession } from './oidc-test-session';
+import { captureView } from './diagnostics';
 
 const apId = '10000000-0000-4000-8000-000000000307';
 const baseUrl = `/view/${apId}/sequence/${journeyBookletId}?kind=booklet`;
@@ -371,7 +372,7 @@ test('pauses single-play audio while the review preview is too small', async ({ 
 
 test('keeps the review panel resizable and the workspace usable on narrow screens', async ({
   page,
-}, testInfo) => {
+}) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(baseUrl);
   await expectPosition(page, 1);
@@ -396,10 +397,7 @@ test('keeps the review panel resizable and the workspace usable on narrow screen
   await expect
     .poll(async () => Math.round((await panel.boundingBox())!.width))
     .toBe(Math.round(initialWidth + 108));
-  await page.screenshot({
-    path: testInfo.outputPath('review-workspace-desktop.png'),
-    fullPage: true,
-  });
+  await captureView(page, 'review-workspace-desktop.png');
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(panel).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -408,10 +406,7 @@ test('keeps the review panel resizable and the workspace usable on narrow screen
   await expect(
     page.getByRole('link', { name: 'Direktlink zur Aufgabe kopieren', exact: true }),
   ).toBeVisible();
-  await page.screenshot({
-    path: testInfo.outputPath('review-workspace-mobile.png'),
-    fullPage: true,
-  });
+  await captureView(page, 'review-workspace-mobile.png');
 });
 
 test('limits the panel width before the task disappears even after resizing the window', async ({
@@ -592,7 +587,7 @@ test('offers a selectable task link when clipboard permission is denied', async 
 test('copies an exact repeated occurrence into a new tab and survives reload', async ({
   page,
   context,
-}, testInfo) => {
+}) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   // All content, manifest parsing and permissions come from the isolated backend.
@@ -639,7 +634,7 @@ test('copies an exact repeated occurrence into a new tab and survives reload', a
     expect(await copied.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
-    await copied.screenshot({ path: testInfo.outputPath('task-link-mobile.png'), fullPage: true });
+    await captureView(copied, 'task-link-mobile.png');
   } finally {
     await copied.close();
   }

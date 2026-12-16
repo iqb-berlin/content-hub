@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { createOidcAppToken, installOidcSession } from './oidc-test-session';
+import { captureView } from './diagnostics';
 
 const apId = '10000000-0000-4000-8000-000000000101';
 const managerId = '10000000-0000-4000-8000-000000000002';
@@ -188,7 +189,7 @@ for (const setting of ['showTableToolbarArea', 'showItemInfo', 'showPlayerPrevie
   test(`hides only ${setting} while preserving table filters and essential controls`, async ({
     page,
     request,
-  }, testInfo) => {
+  }) => {
     await configure(request, { enabled: true, [setting]: false });
     await open(page);
     await page.locator('.explorer-table tbody tr').first().click();
@@ -214,7 +215,7 @@ for (const setting of ['showTableToolbarArea', 'showItemInfo', 'showPlayerPrevie
       const panel = await page.locator('.pane-right').boundingBox();
       expect(panel!.height).toBeLessThan(300);
     }
-    await testInfo.attach(setting, { body: await page.screenshot(), contentType: 'image/png' });
+    await captureView(page, setting);
   });
 }
 
@@ -259,7 +260,7 @@ test('hides optional header actions without trapping managers in their preview',
 test('uses the full table area on desktop, narrow screens and fullscreen and restores the previous split', async ({
   page,
   request,
-}, testInfo) => {
+}) => {
   await configure(request, {
     enabled: true,
     showHeader: false,
@@ -311,24 +312,15 @@ test('uses the full table area on desktop, narrow screens and fullscreen and res
   await page.locator('.table-scroll').focus();
   await page.keyboard.press('ArrowDown');
   await expect(page.locator('.explorer-table tbody tr[aria-selected="true"]')).toHaveCount(1);
-  await testInfo.attach('table-only-desktop', {
-    body: await page.screenshot({ path: testInfo.outputPath('table-only-desktop.png') }),
-    contentType: 'image/png',
-  });
+  await captureView(page, 'table-only-desktop');
   await page.setViewportSize({ width: 600, height: 900 });
   await verifyArea();
-  await testInfo.attach('table-only-narrow', {
-    body: await page.screenshot({ path: testInfo.outputPath('table-only-narrow.png') }),
-    contentType: 'image/png',
-  });
+  await captureView(page, 'table-only-narrow');
   await page.getByRole('button', { name: 'Vollbild', exact: true }).click();
   await expect(page.locator('.explorer-shell')).toHaveJSProperty('isConnected', true);
   await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(true);
   await verifyArea();
-  await testInfo.attach('table-only-fullscreen', {
-    body: await page.screenshot({ path: testInfo.outputPath('table-only-fullscreen.png') }),
-    contentType: 'image/png',
-  });
+  await captureView(page, 'table-only-fullscreen');
   await page.getByRole('button', { name: 'Vollbild beenden', exact: true }).click();
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.getByRole('button', { name: 'Bearbeitungsansicht', exact: true }).click();

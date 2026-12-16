@@ -280,6 +280,10 @@ test('serializes delayed draft updates while typing into a shared column filter'
   let activeRequests = 0;
   let maximumActiveRequests = 0;
   const draftPatchUrl = `**/api/ap/${AP_ID}/item-explorer/draft`;
+  let releaseFirst!: () => void;
+  const firstPending = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
   await page.route(draftPatchUrl, async (route) => {
     activeRequests += 1;
     maximumActiveRequests = Math.max(maximumActiveRequests, activeRequests);
@@ -287,7 +291,7 @@ test('serializes delayed draft updates while typing into a shared column filter'
       baseVersion: number;
       patch?: { ui?: { columnFilters?: Record<string, string> } };
     };
-    await new Promise((resolve) => setTimeout(resolve, 700));
+    if (activeRequests === 1 && requests.length === 0) await firstPending;
     const response = await route.fetch();
     requests.push({
       baseVersion: payload.baseVersion,
@@ -299,9 +303,18 @@ test('serializes delayed draft updates while typing into a shared column filter'
   });
 
   const filter = page.getByPlaceholder('🔍 ID...');
-  await filter.pressSequentially('MDB00701', { delay: 300 });
-  await expect(filter).toHaveValue('MDB00701');
-  await expect(page.locator('tbody tr')).toHaveCount(1);
+  await page.clock.install();
+  await filter.fill('MDB');
+  await expect.poll(() => activeRequests).toBe(1);
+  try {
+    await filter.pressSequentially('00701');
+    await expect(filter).toHaveValue('MDB00701');
+    await expect(page.locator('tbody tr')).toHaveCount(1);
+    // Let the next debounce expire while the first write is still pending.
+    await page.clock.fastForward(1000);
+  } finally {
+    releaseFirst();
+  }
   await expect.poll(() => requests.at(-1)?.itemIdFilter).toBe('MDB00701');
   await expect.poll(() => activeRequests).toBe(0);
 
