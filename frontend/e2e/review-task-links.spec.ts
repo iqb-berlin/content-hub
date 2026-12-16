@@ -385,10 +385,12 @@ test('keeps the review panel resizable and the workspace usable on narrow screen
   await expect(handle).toBeVisible();
   const initialWidth = (await panel.boundingBox())!.width;
   await handle.focus();
-  for (let step = 0; step < 2; step += 1) await handle.press('ArrowLeft');
-  await expect
-    .poll(async () => Math.round((await panel.boundingBox())!.width))
-    .toBe(Math.round(initialWidth + 48));
+  for (const delta of [24, 48]) {
+    await handle.press('ArrowLeft');
+    await expect
+      .poll(async () => Math.round((await panel.boundingBox())!.width))
+      .toBe(Math.round(initialWidth + delta));
+  }
   const grip = (await handle.boundingBox())!;
   await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
   await page.mouse.down();
