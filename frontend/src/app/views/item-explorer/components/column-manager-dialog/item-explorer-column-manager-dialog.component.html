@@ -1,16 +1,29 @@
 <!-- OVERLAY: Column Manager -->
 @if (vm.showColumnManager) {
-  <div class="overlay-backdrop" (click)="vm.closeColumnManager()">
+  <dialog
+    appModalDialog
+    class="overlay-backdrop"
+    aria-labelledby="item-explorer-columns-heading"
+    (click)="vm.closeColumnManager()"
+    (cancel)="$event.preventDefault(); vm.closeColumnManager()"
+  >
     <div class="overlay-dialog column-manager-dialog" (click)="$event.stopPropagation()">
       <div class="overlay-header">
         <div class="drawer-title">
           <span class="drawer-icon" style="background: var(--color-primary)">👁️</span>
           <div>
-            <h2>Spalten verwalten</h2>
+            <h2 id="item-explorer-columns-heading">Spalten verwalten</h2>
             <small>Breite, Sichtbarkeit und Reihenfolge aller fachlichen Spalten festlegen</small>
           </div>
         </div>
-        <button class="btn btn-sm btn-outline" (click)="vm.closeColumnManager()">✕</button>
+        <button
+          class="btn btn-sm btn-outline"
+          aria-label="Spaltenverwaltung schließen"
+          autofocus
+          (click)="vm.closeColumnManager()"
+        >
+          ✕
+        </button>
       </div>
       <div class="overlay-content">
         @let visibleColumns = vm.tableColumns;
@@ -138,5 +151,5 @@
         </div>
       </div>
     </div>
-  </div>
+  </dialog>
 }

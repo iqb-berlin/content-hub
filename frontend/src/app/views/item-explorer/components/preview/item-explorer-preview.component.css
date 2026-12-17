@@ -332,6 +332,8 @@
   text-align: left;
 }
 .action-buttons .btn {
+  /* Leave room for the focus outline when returning from the coding dialog. */
+  scroll-margin: 4px;
   display: inline-flex;
   align-items: center;
   gap: 6px;

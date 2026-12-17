@@ -23,6 +23,7 @@ import {
 import { ApiService } from '../../core/services/api.service';
 import { FeatureConfig, TaskSequence } from '../../core/models/api.models';
 import { BreadcrumbComponent, BreadcrumbItem } from '../../shared/components/breadcrumb.component';
+import { ModalDialogDirective } from '../../shared/modal-dialog.directive';
 import { sequenceLabel } from '../../shared/sequence-label';
 import { unitLabel } from '../../shared/unit-label';
 import { ItemCommentThreadComponent } from '../comment-thread/item-comment-thread.component';
@@ -41,6 +42,7 @@ interface ReviewBookletOption {
     FormsModule,
     RouterLink,
     BreadcrumbComponent,
+    ModalDialogDirective,
     ItemCommentThreadComponent,
     UnitViewComponent,
   ],
@@ -94,8 +96,10 @@ interface ReviewBookletOption {
               </div>
               @if (reviewBooklets.length > 1) {
                 <button
+                  #bookletSwitcher
                   class="btn btn-outline booklet-switcher"
-                  (click)="toggleBookletList()"
+                  aria-haspopup="dialog"
+                  (click)="bookletSwitcher.focus(); openBookletList()"
                   [attr.aria-expanded]="bookletListOpen"
                   [attr.aria-label]="
                     'Testheft wechseln, aktuell ' +
@@ -310,15 +314,15 @@ interface ReviewBookletOption {
 
         <!-- Booklet selection popup -->
         @if (bookletListOpen) {
-          <div class="popup-overlay" (click)="closeBookletList()">
-            <div
-              id="review-booklet-list"
-              class="popup booklet-popup card"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="review-booklet-list-heading"
-              (click)="$event.stopPropagation()"
-            >
+          <dialog
+            appModalDialog
+            id="review-booklet-list"
+            class="popup-overlay"
+            aria-labelledby="review-booklet-list-heading"
+            (click)="closeBookletList()"
+            (cancel)="$event.preventDefault(); closeBookletList()"
+          >
+            <div class="popup booklet-popup card" (click)="$event.stopPropagation()">
               <div class="popup-header">
                 <h3 id="review-booklet-list-heading">Testheft wechseln</h3>
                 <button
@@ -333,8 +337,12 @@ interface ReviewBookletOption {
                 <span>Testhefte durchsuchen</span>
                 <input
                   type="search"
+                  autofocus
                   placeholder="Bezeichnung oder Booklet-ID"
                   [(ngModel)]="bookletSearchText"
+                  (keydown.escape)="
+                    $event.preventDefault(); $event.stopPropagation(); closeBookletList()
+                  "
                 />
               </label>
               <div class="booklet-result-count">
@@ -368,7 +376,7 @@ interface ReviewBookletOption {
                 }
               </div>
             </div>
-          </div>
+          </dialog>
         }
       </div>
     } @else {
@@ -682,7 +690,9 @@ export class TaskSequenceComponent implements OnInit, OnDestroy {
     this.changeDetector.markForCheck();
   };
   private readonly fullscreenKeyHandler = (event: KeyboardEvent) => {
-    if (event.key === 'Escape' && this.isFallbackFullscreen) this.closeFallbackFullscreen();
+    if (event.key === 'Escape' && this.isFallbackFullscreen && !this.bookletListOpen) {
+      this.closeFallbackFullscreen();
+    }
   };
 
   constructor(
@@ -934,10 +944,9 @@ export class TaskSequenceComponent implements OnInit, OnDestroy {
     this.unitListOpen = !this.unitListOpen;
   }
 
-  toggleBookletList() {
+  openBookletList() {
     this.unitListOpen = false;
-    this.bookletListOpen = !this.bookletListOpen;
-    if (!this.bookletListOpen) this.bookletSearchText = '';
+    this.bookletListOpen = true;
   }
 
   closeBookletList() {

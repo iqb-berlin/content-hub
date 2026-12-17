@@ -185,6 +185,60 @@ test('shrinks narrow metadata immediately with keyboard and pointer after resizi
   await captureView(page, 'narrow-metadata.png');
 });
 
+for (const confirmColumns of [false, true]) {
+  const step = confirmColumns ? 'shared draft warning' : 'column confirmation';
+  test(`cancels browser back at the ${step} without discarding open column edits`, async ({
+    page,
+    request,
+  }) => {
+    const response = await request.get(stateUrl, { headers });
+    expect(response.ok()).toBeTruthy();
+    const state = await response.json();
+    const pendingDraft = await request.patch(`/api/ap/${AP_ID}/item-explorer/draft`, {
+      headers,
+      data: {
+        baseVersion: state.version,
+        changeType: 'ITEM_ORDER_CHANGED',
+        patch: { itemOrder: Object.keys(state.activeState.itemProperties || {}).reverse() },
+      },
+    });
+    expect(pendingDraft.ok()).toBeTruthy();
+
+    await installOidcSession(page, MANAGER_ID, 'e2e-manager');
+    await page.goto(`/manage/${AP_ID}`);
+    await page.getByRole('link', { name: /^Item-Explorer/ }).click();
+    await expect(
+      page.getByRole('button', { name: 'Änderungen prüfen …', exact: true }),
+    ).toBeEnabled();
+    await page.getByRole('button', { name: 'Spalten verwalten', exact: true }).press('Enter');
+    const columns = page.getByRole('dialog', { name: 'Spalten verwalten' });
+    const referenceNumber = columns.getByRole('checkbox', { name: 'Referenz-Nr.' });
+    const changed = !(await referenceNumber.isChecked());
+    await referenceNumber.press('Space');
+    await expect(referenceNumber).toBeChecked({ checked: changed });
+
+    // Column settings are local until saved. The shared draft has its own leave warning.
+    const [message] = await Promise.all([
+      page.waitForEvent('dialog').then(async (prompt) => {
+        if (confirmColumns) await prompt.accept();
+        else await prompt.dismiss();
+        return prompt.message();
+      }),
+      page.evaluate(() => history.back()),
+    ]);
+    expect(message).toBe('Ungespeicherte Spalteneinstellungen verwerfen und die Seite verlassen?');
+    const warning = page.getByRole('dialog', { name: 'Ungespeicherte Änderungen' });
+    if (confirmColumns) {
+      await expect(warning.getByRole('button', { name: 'Bleiben', exact: true })).toBeFocused();
+      await page.keyboard.press('Escape');
+    }
+    await expect(warning).toHaveCount(0);
+    await expect(page).toHaveURL(`/view/${AP_ID}/item-explorer`);
+    await expect(referenceNumber).toBeFocused();
+    await expect(referenceNumber).toBeChecked({ checked: changed });
+  });
+}
+
 test('keeps global save shortcuts out of a pending native dialog even when focus leaves its disabled controls', async ({
   page,
 }, info) => {

@@ -164,9 +164,13 @@
   color: var(--color-text-secondary);
   min-width: 24px;
 }
+.overlay-content:focus-visible {
+  outline: 2px solid var(--color-link);
+  outline-offset: -3px;
+}
 .code-score {
   font-weight: 700;
-  color: #27ae60;
+  color: #17703c;
   min-width: 30px;
 }
 .code-label {

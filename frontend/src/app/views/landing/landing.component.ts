@@ -14,7 +14,10 @@ import { FormsModule } from '@angular/forms';
 import { forkJoin, map, Subscription } from 'rxjs';
 import { ApiService } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
-import { PackageSwitchError } from '../../core/services/package-switch-lock';
+import {
+  credentialLoginError,
+  focusPasswordAfterLoginError,
+} from '../../auth/credential-login-error';
 import { PublicAp, Ap } from '../../core/models/api.models';
 import { renderMarkdownContent } from '../../core/utils/markdown.util';
 
@@ -76,7 +79,12 @@ import { renderMarkdownContent } from '../../core/utils/markdown.util';
                 @if (ap.id === activeId) {
                   <a [routerLink]="['/view', ap.id]" class="btn btn-primary">Paket öffnen</a>
                 } @else if (activeId && ap.accessModel === 'CREDENTIALS_LIST') {
-                  <button class="btn btn-outline" (click)="openSwitch(ap)" aria-haspopup="dialog">
+                  <button
+                    #switchButton
+                    class="btn btn-outline"
+                    (click)="switchButton.focus(); openSwitch(ap)"
+                    aria-haspopup="dialog"
+                  >
                     Zu diesem Paket wechseln
                   </button>
                 } @else if (ap.accessModel === 'CREDENTIALS_LIST' && !isLoggedIn) {
@@ -136,12 +144,13 @@ import { renderMarkdownContent } from '../../core/utils/markdown.util';
 
       <ng-template #loginForm let-apId>
         <div class="inline-login-form">
-          @if (loginError) {
-            <div class="login-error" role="alert">{{ loginError }}</div>
-          }
-          <form (ngSubmit)="onLoginSubmit(apId)">
+          <div id="inline-credential-login-error" role="alert" [class.login-error]="loginError">
+            {{ loginError }}
+          </div>
+          <form (ngSubmit)="onLoginSubmit(apId, passwordInput)">
             <div class="login-fields">
               <input
+                #loginUser
                 type="text"
                 [(ngModel)]="loginUsername"
                 name="username"
@@ -149,10 +158,12 @@ import { renderMarkdownContent } from '../../core/utils/markdown.util';
                 aria-label="Benutzername"
                 autocomplete="username"
                 class="login-input"
-                [disabled]="loginLoading"
+                [attr.aria-describedby]="loginError ? 'inline-credential-login-error' : null"
+                [readOnly]="loginLoading"
                 required
               />
               <input
+                #passwordInput
                 type="password"
                 [(ngModel)]="loginPassword"
                 name="password"
@@ -160,7 +171,8 @@ import { renderMarkdownContent } from '../../core/utils/markdown.util';
                 aria-label="Kennwort"
                 autocomplete="current-password"
                 class="login-input"
-                [disabled]="loginLoading"
+                [attr.aria-describedby]="loginError ? 'inline-credential-login-error' : null"
+                [readOnly]="loginLoading"
                 required
               />
             </div>
@@ -420,7 +432,7 @@ import { renderMarkdownContent } from '../../core/utils/markdown.util';
         width: 100%;
       }
       .login-error {
-        color: #e74c3c;
+        color: var(--color-danger-text);
         font-size: 0.85rem;
         margin-bottom: 8px;
         padding: 4px 8px;
@@ -607,6 +619,12 @@ export class LandingComponent implements OnInit, OnDestroy {
     this.activeLegalDialog = false;
   }
 
+  @ViewChild('loginUser')
+  set loginUser(field: ElementRef<HTMLInputElement> | undefined) {
+    // The package switch dialog handles its initial focus through showModal().
+    if (this.loginApId && !this.switchTarget) field?.nativeElement.focus();
+  }
+
   // Inline login form handlers
   showLoginForm(apId: string) {
     this.loginApId = apId;
@@ -628,7 +646,7 @@ export class LandingComponent implements OnInit, OnDestroy {
     this.loginLoading = false;
   }
 
-  onLoginSubmit(apId: string) {
+  onLoginSubmit(apId: string, passwordInput?: HTMLInputElement) {
     if (!apId || !this.loginUsername || !this.loginPassword || this.loginLoading) return;
 
     this.loginLoading = true;
@@ -642,13 +660,9 @@ export class LandingComponent implements OnInit, OnDestroy {
           this.router.navigate([this.isManagerForAp(apId) ? '/manage' : '/view', apId]);
         },
         error: (err) => {
-          this.loginError =
-            err instanceof PackageSwitchError
-              ? err.message
-              : err.status === 401
-                ? 'Anmeldung fehlgeschlagen. Bitte prüfen Sie die Zugangsdaten für dieses Paket.'
-                : err.error?.message || 'Anmeldung fehlgeschlagen';
+          this.loginError = credentialLoginError(err);
           this.loginLoading = false;
+          if (passwordInput) focusPasswordAfterLoginError(passwordInput);
         },
       });
   }
