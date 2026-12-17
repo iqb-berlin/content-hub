@@ -2,7 +2,7 @@ import { Component, OnInit } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../core/services/auth.service';
-import { credentialLoginError } from './credential-login-error';
+import { credentialLoginError, focusPasswordAfterLoginError } from './credential-login-error';
 
 @Component({
   selector: 'app-credential-login',
@@ -101,7 +101,7 @@ export class CredentialLoginComponent implements OnInit {
       error: (err) => {
         this.error = credentialLoginError(err);
         this.loading = false;
-        if (document.activeElement === document.body) passwordInput.focus();
+        focusPasswordAfterLoginError(passwordInput);
       },
     });
   }

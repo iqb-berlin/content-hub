@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PackageSwitchError } from '../core/services/package-switch-lock';
-import { credentialLoginError } from './credential-login-error';
+import { credentialLoginError, focusPasswordAfterLoginError } from './credential-login-error';
 
 describe('credentialLoginError', () => {
   it('keeps actionable package switch messages', () => {
@@ -32,5 +32,29 @@ describe('credentialLoginError', () => {
     expect(credentialLoginError({ status: 500, error: { message: 'Internal error' } })).toBe(
       'Anmeldung fehlgeschlagen. Bitte versuchen Sie es erneut.',
     );
+  });
+});
+
+describe('focusPasswordAfterLoginError', () => {
+  it('returns focus from the submit button but respects a move to the username field', () => {
+    const form = document.createElement('form');
+    const username = document.createElement('input');
+    const password = document.createElement('input');
+    password.type = 'password';
+    const submit = document.createElement('button');
+    submit.type = 'submit';
+    form.append(username, password, submit);
+    document.body.append(form);
+    try {
+      submit.focus();
+      focusPasswordAfterLoginError(password);
+      expect(document.activeElement).toBe(password);
+
+      username.focus();
+      focusPasswordAfterLoginError(password);
+      expect(document.activeElement).toBe(username);
+    } finally {
+      form.remove();
+    }
   });
 });

@@ -22,3 +22,17 @@ export function credentialLoginError(response: LoginFailure | null): string {
         : 'Anmeldung fehlgeschlagen. Bitte versuchen Sie es erneut.';
   }
 }
+
+export function focusPasswordAfterLoginError(password: HTMLInputElement): void {
+  const { activeElement, body } = password.ownerDocument;
+  // Firefox can retain focus on the disabled submit button. Respect focus moved elsewhere.
+  if (
+    activeElement === body ||
+    activeElement === password.closest('dialog') ||
+    (activeElement instanceof HTMLButtonElement &&
+      activeElement.type === 'submit' &&
+      activeElement.form === password.form)
+  ) {
+    password.focus();
+  }
+}

@@ -14,7 +14,10 @@ import { FormsModule } from '@angular/forms';
 import { forkJoin, map, Subscription } from 'rxjs';
 import { ApiService } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
-import { credentialLoginError } from '../../auth/credential-login-error';
+import {
+  credentialLoginError,
+  focusPasswordAfterLoginError,
+} from '../../auth/credential-login-error';
 import { PublicAp, Ap } from '../../core/models/api.models';
 import { renderMarkdownContent } from '../../core/utils/markdown.util';
 
@@ -659,13 +662,7 @@ export class LandingComponent implements OnInit, OnDestroy {
         error: (err) => {
           this.loginError = credentialLoginError(err);
           this.loginLoading = false;
-          // Disabling the submit button can move focus to the document or dialog.
-          if (
-            document.activeElement === document.body ||
-            document.activeElement === this.switchDialog.nativeElement
-          ) {
-            passwordInput?.focus();
-          }
+          if (passwordInput) focusPasswordAfterLoginError(passwordInput);
         },
       });
   }
