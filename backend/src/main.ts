@@ -3,6 +3,7 @@ import { ValidationPipe } from "@nestjs/common";
 import { NestExpressApplication } from "@nestjs/platform-express";
 import { SwaggerModule, DocumentBuilder } from "@nestjs/swagger";
 import * as fs from "fs/promises";
+import { join } from "node:path";
 import { AppModule } from "./app.module";
 import {
   GEOGEBRA_API_PREFIX,
@@ -35,6 +36,12 @@ async function bootstrap() {
   });
   app.useStaticAssets(geoGebraAssetsDir, {
     prefix: GEOGEBRA_PLAYER_API_PREFIX,
+    index: false,
+    redirect: false,
+  });
+
+  app.useStaticAssets(join(__dirname, "assets/widgets"), {
+    prefix: "/api/shared-assets/widgets",
     index: false,
     redirect: false,
   });

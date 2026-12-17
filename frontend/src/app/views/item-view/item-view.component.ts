@@ -1,3 +1,4 @@
+import { PlayerWidgetSession } from '../../core/utils/player-widget-session';
 import { Component, OnInit, ViewChild, ElementRef, OnDestroy } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -202,6 +203,7 @@ export class ItemViewComponent implements OnInit, OnDestroy {
     return !!this.comments?.drafts.hasChanges;
   }
 
+  private readonly widgetSession = new PlayerWidgetSession();
   @ViewChild('playerFrame') playerFrame!: ElementRef<HTMLIFrameElement>;
 
   apId = '';
@@ -294,6 +296,7 @@ export class ItemViewComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    this.widgetSession.release();
     window.removeEventListener('message', this.messageHandler);
     this.stopAutoResize();
     this.clearFocusRetryTimer();
@@ -307,6 +310,7 @@ export class ItemViewComponent implements OnInit, OnDestroy {
   }
 
   onPrintModeChange() {
+    this.widgetSession.release();
     const src = this.playerSrcDoc;
     if (!src) return;
     this.playerFrameReady = false;
@@ -337,10 +341,11 @@ export class ItemViewComponent implements OnInit, OnDestroy {
   }
 
   private sendToPlayer(msg: any) {
-    this.playerFrame?.nativeElement?.contentWindow?.postMessage(msg, '*');
+    this.widgetSession.postMessage(this.playerFrame?.nativeElement?.contentWindow, msg);
   }
 
   private currentlyLoadingUnit() {
+    this.widgetSession.release();
     this.playerFrameReady = false;
     this.definitionContent = null;
     this.highlightApplied = false;

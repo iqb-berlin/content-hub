@@ -1,3 +1,4 @@
+import { PlayerWidgetSession } from '../../../../core/utils/player-widget-session';
 import { Component, ElementRef, HostListener, Inject, OnDestroy, ViewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
@@ -40,8 +41,10 @@ export class ItemExplorerPreviewComponent implements OnDestroy, ItemExplorerPlay
     this.feature.handlePlayerMessage(event.data);
   };
 
+  private readonly widgetSession = new PlayerWidgetSession();
   @ViewChild('playerFrame')
   set playerFrame(value: ElementRef<HTMLIFrameElement> | undefined) {
+    this.widgetSession.release();
     this.stopObservingInteractions?.();
     this.disconnectPrintLabelObserver();
     this.frame = value;
@@ -67,6 +70,7 @@ export class ItemExplorerPreviewComponent implements OnDestroy, ItemExplorerPlay
   }
 
   ngOnDestroy(): void {
+    this.widgetSession.release();
     this.stopObservingInteractions?.();
     window.removeEventListener('message', this.messageHandler);
     this.stopAutoResize();
@@ -128,7 +132,7 @@ export class ItemExplorerPreviewComponent implements OnDestroy, ItemExplorerPlay
 
   postMessage(message: unknown): void {
     if ((message as { type?: string })?.type === 'vopStartCommand') this.observeInteractions();
-    this.frame?.nativeElement.contentWindow?.postMessage(message, '*');
+    this.widgetSession.postMessage(this.frame?.nativeElement.contentWindow, message);
   }
 
   getLastInteractionTime(): number {
