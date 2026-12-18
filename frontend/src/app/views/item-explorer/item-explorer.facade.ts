@@ -917,7 +917,10 @@ export class ItemExplorerFacade implements OnDestroy {
 
   get canSaveCurrentResponseState(): boolean {
     return (
-      !this.previewUpdateInProgress && !this.isCorrectSolutionActive && this.player.isAnswerSession
+      !this.previewUpdateInProgress &&
+      !this.isCorrectSolutionActive &&
+      this.player.isAnswerSession &&
+      !this.player.hasPendingWidgetAnswer
     );
   }
 

@@ -64,8 +64,12 @@ describe('ItemExplorerPreviewComponent', () => {
       vi.advanceTimersByTime(20);
       doc.querySelector<HTMLButtonElement>('aspect-widget-molecule-editor button')!.click();
       expect(component.getLastInteractionTime()).toBe(pending);
+      expect(component.getLastWidgetChangeTime()).toBe(0);
       session.onAnswerChange?.();
       expect(component.getLastInteractionTime()).toBe(Date.now());
+      expect(component.getLastWidgetChangeTime()).toBe(Date.now());
+      component.postMessage({ type: 'vopStartCommand', sessionId: 'two' });
+      expect(component.getLastWidgetChangeTime()).toBe(0);
       component.playerFrame = undefined;
       doc.querySelector('span')!.click();
       expect(session.opener).toBe(doc.querySelector('aspect-widget-molecule-editor button'));

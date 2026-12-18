@@ -246,6 +246,13 @@ export class ItemExplorerPlayerService implements OnDestroy {
     return this.responseSession.dataParts;
   }
 
+  // Only a changed widget return needs this extra save guard. Other players
+  // may send answers without timestamps, even after ordinary input events.
+  get hasPendingWidgetAnswer(): boolean {
+    const changedAt = this.playerDom?.getLastWidgetChangeTime?.() ?? 0;
+    return changedAt > 0 && this.responseSession.reportedAt <= changedAt;
+  }
+
   get hasCurrentResponseState(): boolean {
     const changedAt = this.playerDom?.getLastInteractionTime?.() || 0;
     return (

@@ -34,6 +34,7 @@ export class ItemExplorerPreviewComponent implements OnDestroy, ItemExplorerPlay
   private printLabelObserver: MutationObserver | null = null;
   private printLabelOverrides = new Map<string, string>();
   private lastInteractionTime = 0;
+  private lastWidgetChangeTime = 0;
   private stopObservingInteractions?: () => void;
   isPlayerFullscreen = false;
   isPlayerFullscreenFallback = false;
@@ -45,7 +46,7 @@ export class ItemExplorerPreviewComponent implements OnDestroy, ItemExplorerPlay
   };
 
   private readonly widgetSession = new PlayerWidgetSession(() => {
-    this.lastInteractionTime = Date.now();
+    this.lastWidgetChangeTime = Date.now();
   });
   @ViewChild('playerFrame')
   set playerFrame(value: ElementRef<HTMLIFrameElement> | undefined) {
@@ -141,12 +142,17 @@ export class ItemExplorerPreviewComponent implements OnDestroy, ItemExplorerPlay
   }
 
   getLastInteractionTime(): number {
-    return this.lastInteractionTime;
+    return Math.max(this.lastInteractionTime, this.lastWidgetChangeTime);
+  }
+
+  getLastWidgetChangeTime(): number {
+    return this.lastWidgetChangeTime;
   }
 
   private observeInteractions(): void {
     this.stopObservingInteractions?.();
     this.lastInteractionTime = 0;
+    this.lastWidgetChangeTime = 0;
     const doc = this.getPlayerDocument();
     if (!doc) return;
     const changed = (event: Event) => {

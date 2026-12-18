@@ -4,6 +4,9 @@ import { ApiService } from '../../core/services/api.service';
 import type { ExplorerItem } from './item-explorer.models';
 import { ItemExplorerPlayerService } from './item-explorer-player.service';
 
+const PENDING_WIDGET_MESSAGE =
+  'Der Player hat die letzte Änderung noch nicht bestätigt. Bitte erneut versuchen.';
+
 export interface ItemExplorerResponseStateContext {
   apId: string;
   selectedItem: ExplorerItem | null;
@@ -71,6 +74,8 @@ export class ItemExplorerResponseStateService implements OnDestroy {
     } else if (!context.selectedItem || !this.player.currentResponseData) {
       this.confirmDialogError =
         'Kein Zustand zum Speichern vorhanden. Bitte füllen Sie zuerst das Formular aus.';
+    } else if (this.player.hasPendingWidgetAnswer) {
+      this.confirmDialogError = PENDING_WIDGET_MESSAGE;
     } else {
       this.confirmDialogError = '';
     }
@@ -100,6 +105,10 @@ export class ItemExplorerResponseStateService implements OnDestroy {
       return;
     }
 
+    if (this.player.hasPendingWidgetAnswer) {
+      this.confirmDialogError = PENDING_WIDGET_MESSAGE;
+      return;
+    }
     this.confirmDialogState = 'saving';
     const responseSession = this.player.responseSessionToken;
     this.api

@@ -589,6 +589,9 @@ describe('ItemExplorerPlayerService', () => {
       );
     respond(90, '');
     expect(player.hasCurrentResponseState).toBe(false);
+    expect(player.hasPendingWidgetAnswer).toBe(false);
+    Object.assign(dom, { getLastWidgetChangeTime: () => 100 });
+    expect(player.hasPendingWidgetAnswer).toBe(true);
     expect(player.capturePreviewContext(request)).toBeNull();
     // Receipt after the input is insufficient, including a timestamp in the same millisecond.
     respond(100, '');
@@ -604,7 +607,9 @@ describe('ItemExplorerPlayerService', () => {
       { ready: true, solutionActive: false },
     );
     expect(player.capturePreviewContext(request)).toBeNull();
+    expect(player.hasPendingWidgetAnswer).toBe(true);
     respond(120, 'open');
+    expect(player.hasPendingWidgetAnswer).toBe(false);
     expect(player.hasCurrentResponseState).toBe(true);
     expect(player.capturePreviewContext(request)?.dataParts).toEqual({
       elementCodes: JSON.stringify([{ id: 'gate', value: 'open' }]),

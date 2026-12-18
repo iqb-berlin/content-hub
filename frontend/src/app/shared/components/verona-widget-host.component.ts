@@ -1,5 +1,6 @@
 import { Component, ElementRef, HostListener, Inject, OnDestroy, ViewChild } from '@angular/core';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
+import { MOLECULE_LAYOUT } from './molecule-editor-layout';
 import {
   getPlayerFrameSession,
   PLAYER_FRAME_RELEASED,
@@ -22,6 +23,7 @@ interface WidgetCall {
   initialState?: string;
   state?: string;
   started: boolean;
+  failed: boolean;
   nativeSave: boolean;
 }
 
@@ -35,25 +37,38 @@ interface WidgetCall {
           <h2 id="verona-widget-title">{{ call.title }}</h2>
           <button type="button" (click)="finish(false)" aria-label="Werkzeug schließen">×</button>
         </header>
-        @if (!call.started) {
-          <p role="status">Werkzeug wird geladen …</p>
+        @if (call.failed) {
+          <p role="alert">
+            Das Werkzeug konnte nicht geladen werden. Die bisherige Antwort bleibt erhalten.
+          </p>
+          <button type="button" class="btn btn-primary" (click)="retry()">Erneut versuchen</button>
+        } @else {
+          @if (!call.started) {
+            <p role="status">Werkzeug wird geladen …</p>
+          }
+          <iframe
+            #widgetFrame
+            [src]="call.url"
+            [title]="call.title"
+            [class.native-save-frame]="call.nativeSave"
+            (load)="onWidgetLoad()"
+          ></iframe>
+          @if (cannotClearSelection) {
+            <p role="alert">
+              Diese ASPECT-Version kann die letzte Auswahl nicht löschen. Wählen Sie ein Element
+              oder brechen Sie ab, um die bisherige Antwort zu behalten.
+            </p>
+          }
         }
-        <iframe
-          #widgetFrame
-          [src]="call.url"
-          [title]="call.title"
-          [class.native-save-frame]="call.nativeSave"
-          (load)="onWidgetLoad()"
-        ></iframe>
         <footer>
           <button type="button" class="btn btn-outline" (click)="finish(false)">Abbrechen</button>
-          @if (call.nativeSave) {
+          @if (!call.failed && call.nativeSave) {
             <p>Die Struktur mit „Speichern“ im Molekül-Editor übernehmen.</p>
-          } @else {
+          } @else if (!call.failed) {
             <button
               type="button"
               class="btn btn-primary"
-              [disabled]="!call.started"
+              [disabled]="!call.started || cannotClearSelection"
               (click)="finish(true)"
             >
               Übernehmen
@@ -116,6 +131,8 @@ interface WidgetCall {
 })
 export class VeronaWidgetHostComponent implements OnDestroy {
   active: WidgetCall | null = null;
+  private loadTimer?: ReturnType<typeof setTimeout>;
+  private widgetDocument?: Document;
   private dialogElement?: HTMLDialogElement;
   @ViewChild('widgetFrame') private frame?: ElementRef<HTMLIFrameElement>;
   @ViewChild('dialog') set dialog(value: ElementRef<HTMLDialogElement> | undefined) {
@@ -123,14 +140,65 @@ export class VeronaWidgetHostComponent implements OnDestroy {
     this.dialogElement?.showModal?.();
   }
   private readonly released = (event: Event) => {
-    if ((event as CustomEvent<Window>).detail === this.active?.player) this.active = null;
+    if ((event as CustomEvent<Window>).detail === this.active?.player) {
+      this.clearFrame();
+      this.active = null;
+    }
   };
   constructor(@Inject(DomSanitizer) private readonly sanitizer: DomSanitizer) {
     window.addEventListener(PLAYER_FRAME_RELEASED, this.released);
   }
   ngOnDestroy(): void {
+    this.clearFrame();
     window.removeEventListener(PLAYER_FRAME_RELEASED, this.released);
   }
+
+  get cannotClearSelection(): boolean {
+    const call = this.active;
+    return (
+      !!call?.initialState &&
+      call.widgetType === 'PERIODIC_TABLE' &&
+      call.state === '' &&
+      call.playerSession.ignoresEmptyWidgetState
+    );
+  }
+
+  private clearFrame(): void {
+    clearTimeout(this.loadTimer);
+    this.widgetDocument?.removeEventListener('keydown', this.handleEscape, true);
+    this.widgetDocument = undefined;
+  }
+
+  private startLoadTimer(): void {
+    clearTimeout(this.loadTimer);
+    this.loadTimer = setTimeout(() => this.loadFailed(), 12000);
+  }
+
+  private loadFailed(): void {
+    if (!this.active || this.active.started) return;
+    this.clearFrame();
+    this.active.failed = true;
+  }
+
+  retry(): void {
+    if (!this.active?.failed) return;
+    // The failed frame has been removed. Ignore late messages from that attempt.
+    this.active.failed = false;
+    this.active.widgetSession = `widget-${crypto.randomUUID()}`;
+    this.startLoadTimer();
+  }
+
+  private readonly handleEscape = (event: KeyboardEvent) => {
+    if (
+      event.key !== 'Escape' ||
+      event.defaultPrevented ||
+      this.widgetDocument?.querySelector(
+        'dialog[open], [role="dialog"], [role="alertdialog"], .mat-drawer-opened',
+      )
+    )
+      return;
+    this.cancel(event);
+  };
 
   @HostListener('window:message', ['$event'])
   onMessage(event: MessageEvent): void {
@@ -154,6 +222,7 @@ export class VeronaWidgetHostComponent implements OnDestroy {
       if (
         pending &&
         (pending.started ||
+          pending.failed ||
           pending.playerSession !== session ||
           pending.widgetType !== data.widgetType)
       )
@@ -173,6 +242,7 @@ export class VeronaWidgetHostComponent implements OnDestroy {
             `/api/shared-assets/widgets/${widget.file}`,
           ),
         started: false,
+        failed: false,
         nativeSave: widget.nativeSave ?? false,
         parameters: Array.isArray(data.parameters)
           ? data.parameters
@@ -188,16 +258,19 @@ export class VeronaWidgetHostComponent implements OnDestroy {
         initialState,
         state: initialState,
       };
+      if (!pending) this.startLoadTimer();
       return;
     }
     const call = this.active;
     const widgetWindow = this.frame?.nativeElement.contentWindow;
-    if (!call || !widgetWindow || event.source !== widgetWindow) return;
+    if (!call || call.failed || !widgetWindow || event.source !== widgetWindow) return;
     if (getPlayerFrameSession(call.player) !== call.playerSession) {
+      this.clearFrame();
       this.active = null;
       return;
     }
     if (data.type === 'vowReadyNotification' && !call.started) {
+      clearTimeout(this.loadTimer);
       call.started = true;
       widgetWindow.postMessage(
         {
@@ -216,20 +289,23 @@ export class VeronaWidgetHostComponent implements OnDestroy {
   }
 
   onWidgetLoad(): void {
-    // Only the pinned, same-origin molecule runtime needs the desktop toolbar adapted.
-    if (!this.active?.nativeSave) return;
-    const document = this.frame?.nativeElement.contentDocument;
-    if (!document || document.getElementById('contenthub-widget-layout')) return;
+    if (!this.active || this.active.failed) return;
+    const frame = this.frame?.nativeElement;
+    if (!frame || frame.contentDocument?.URL === 'about:blank') return;
+    const document = frame.contentDocument;
+    // Browsers also fire load for HTTP errors. Both pinned releases carry this metadata.
+    if (!document?.querySelector('script#metadata')) {
+      this.loadFailed();
+      return;
+    }
+    this.widgetDocument = document;
+    // The widget's button tooltips consume Escape during bubbling. Let its own
+    // dialogs and element picker handle it first when those are open.
+    document.addEventListener('keydown', this.handleEscape, true);
+    if (!this.active.nativeSave || document.getElementById('contenthub-widget-layout')) return;
     const style = document.createElement('style');
     style.id = 'contenthub-widget-layout';
-    style.textContent = `@media (max-width: 720px) {
-      app-editor-controls .toolbar.top {
-        flex-wrap: wrap; gap: 4px; padding: 4px;
-        max-width: 100%; box-sizing: border-box;
-      }
-      /* Override the release's component-scoped 80% height on wrapped rows. */
-      app-editor-controls .toolbar.top .divider { height: 24px !important; margin: 0 2px !important; }
-    }`;
+    style.textContent = MOLECULE_LAYOUT;
     document.head.append(style);
   }
 
@@ -239,6 +315,8 @@ export class VeronaWidgetHostComponent implements OnDestroy {
   }
   finish(save: boolean): void {
     const call = this.active;
+    if (save && (this.cannotClearSelection || call?.failed)) return;
+    this.clearFrame();
     this.active = null;
     if (!call || getPlayerFrameSession(call.player) !== call.playerSession) return;
     // Close before Angular detaches the modal. The browser only remembers the

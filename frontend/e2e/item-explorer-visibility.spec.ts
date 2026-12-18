@@ -115,9 +115,9 @@ test('the preview context stays available after an ASPECT widget is cancelled or
     [null, 'Übernehmen', 'O'],
   ] as const) {
     await opener.click();
-    const table = dialog.frameLocator('iframe');
-    await expect(table.getByText('H', { exact: true }).first()).toBeVisible();
-    if (selection) await table.getByText(selection, { exact: true }).first().click();
+    const cells = dialog.frameLocator('iframe').locator('button');
+    await expect(cells.getByText('H', { exact: true })).toBeVisible();
+    if (selection) await cells.getByText(selection, { exact: true }).click();
     await dialog.getByRole('button', { name: action }).click();
     await expect(player.locator('.element-square')).toHaveText(expected);
     await settings.click();

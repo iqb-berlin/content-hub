@@ -25,5 +25,6 @@ export interface ItemExplorerPlayerDomPort {
   isTargetVisible?(selectors: string[]): boolean;
   /** Epoch time of the latest input, action or media change inside the frame. */
   getLastInteractionTime?(): number;
+  getLastWidgetChangeTime?(): number;
   preparePage?(triggerIds: string[], signal: AbortSignal): Promise<void>;
 }

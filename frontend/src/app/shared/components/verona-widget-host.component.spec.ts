@@ -4,8 +4,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { VeronaWidgetHostComponent } from './verona-widget-host.component';
 import { PlayerWidgetSession } from '../../core/utils/player-widget-session';
 
-function setup() {
-  const player = { postMessage: vi.fn() } as unknown as Window;
+function setup(metadata?: object) {
+  const contentDocument = document.implementation.createHTMLDocument();
+  if (metadata) {
+    const meta = contentDocument.createElement('script');
+    meta.id = 'meta_data';
+    meta.type = 'application/ld+json';
+    meta.textContent = JSON.stringify(metadata);
+    contentDocument.head.append(meta);
+  }
+  const player = { postMessage: vi.fn(), frameElement: { contentDocument } } as unknown as Window;
   const widget = { postMessage: vi.fn() } as unknown as Window;
   const host = new VeronaWidgetHostComponent({
     bypassSecurityTrustResourceUrl: (url: string) => url,
@@ -39,6 +47,73 @@ function setup() {
   };
 }
 describe('VeronaWidgetHostComponent', () => {
+  it('times out a silent widget and only accepts a fresh frame after retry', () => {
+    vi.useFakeTimers();
+    const s = setup();
+    try {
+      s.message(s.player, s.call);
+      const previousSession = s.host.active!.widgetSession;
+      vi.advanceTimersByTime(12000);
+      expect(s.host.active!.failed).toBe(true);
+      s.message(s.widget, { type: 'vowReadyNotification' });
+      expect(s.widget.postMessage).not.toHaveBeenCalled();
+      s.host.finish(true);
+      expect(s.player.postMessage).toHaveBeenCalledTimes(1);
+      s.host.retry();
+      const next = { postMessage: vi.fn() } as unknown as Window;
+      s.host['frame'] = new ElementRef({ contentWindow: next } as HTMLIFrameElement);
+      s.message(s.widget, { type: 'vowReadyNotification' });
+      expect(s.host.active!.started).toBe(false);
+      s.message(next, { type: 'vowReadyNotification' });
+      expect(s.host.active!.widgetSession).not.toBe(previousSession);
+      expect(next.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'vowStartCommand', state: 'H' }),
+        '*',
+      );
+      vi.advanceTimersByTime(12000);
+      expect(s.host.active!.failed).toBe(false);
+      s.host.finish(false);
+      expect(s.onAnswerChange).not.toHaveBeenCalled();
+    } finally {
+      s.close();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['iqb-player-aspect', '3.0.1', true],
+    ['iqb-player-aspect', '3.1.0', false],
+    ['another-player', '3.0.1', false],
+  ] as const)('handles deselection for %s %s, including native saves', (id, version, blocked) => {
+    const s = setup({ id, version });
+    try {
+      s.message(s.player, s.call);
+      const sessionId = s.host.active!.widgetSession;
+      s.message(s.widget, { type: 'vowReadyNotification' });
+      s.message(s.widget, { type: 'vowStateChangedNotification', sessionId, state: '' });
+      expect(s.host.cannotClearSelection).toBe(blocked);
+      s.message(s.widget, { type: 'vowReturnRequested', sessionId, saveState: true });
+      if (blocked) {
+        expect(s.host.active).not.toBeNull();
+        expect(s.onAnswerChange).not.toHaveBeenCalled();
+        s.host.finish(false);
+        expect(s.player.postMessage).toHaveBeenLastCalledWith(
+          { type: 'vopWidgetReturn', sessionId: s.call.sessionId, callId: 'one' },
+          '*',
+        );
+      } else {
+        expect(s.host.active).toBeNull();
+        expect(s.onAnswerChange).toHaveBeenCalledOnce();
+        expect(s.player.postMessage).toHaveBeenLastCalledWith(
+          expect.objectContaining({ type: 'vopWidgetReturn', state: '' }),
+          '*',
+        );
+      }
+    } finally {
+      s.close();
+    }
+  });
+
   it('starts only a registered player call and correlates both widget window and session', () => {
     const s = setup();
     s.message(s.widget, s.call);

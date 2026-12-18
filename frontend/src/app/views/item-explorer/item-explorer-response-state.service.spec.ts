@@ -17,6 +17,7 @@ function createService() {
     sessionChanges$: new Subject<void>(),
     syntheticPreviewState: false,
     isAnswerSession: true,
+    hasPendingWidgetAnswer: false,
     activePlayerSessionId: 'session' as string | null,
     responseSessionToken: {},
     currentResponseData: { answers: 'current' } as Record<string, unknown> | null,
@@ -39,6 +40,25 @@ function createService() {
 afterEach(() => vi.restoreAllMocks());
 
 describe('response-state save rules', () => {
+  it('never sends the previous answer while the player has not confirmed a widget edit', () => {
+    const { service, api, player } = createService();
+    service.saveCurrentResponseState();
+    player.hasPendingWidgetAnswer = true;
+    service.confirmSaveResponseState();
+    expect(api.saveResponseState).not.toHaveBeenCalled();
+    expect(service.confirmDialogError).toContain('noch nicht bestätigt');
+    player.currentResponseData = { answers: 'updated' };
+    player.hasPendingWidgetAnswer = false;
+    service.confirmSaveResponseState();
+    expect(api.saveResponseState).toHaveBeenCalledWith(
+      'package',
+      'ITEM',
+      'UNIT',
+      { answers: 'updated' },
+      'row::1',
+    );
+  });
+
   it('opens confirmation for a loaded answer and saves its snapshot with the row identity', () => {
     const { service, api, player, mutation, closed } = createService();
     service.saveCurrentResponseState();
