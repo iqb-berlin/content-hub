@@ -93,15 +93,19 @@ async function openPreview(
   await expect(page.locator(rowA)).toBeVisible();
 }
 
-test('the preview context stays available after an ASPECT widget is cancelled or confirmed', async ({
-  page,
-}) => {
+function periodicTableDefinition() {
   const definition = conditionalVisibilityDefinition();
   Object.assign(definition.pages[1].sections[0].elements[0], {
     type: 'widget-periodic-table',
     maxNumberOfSelections: 1,
   });
-  await openPreview(page, { definition });
+  return definition;
+}
+
+test('the preview context stays available after an ASPECT widget is cancelled or confirmed', async ({
+  page,
+}) => {
+  await openPreview(page, { definition: periodicTableDefinition() });
   await page.locator(rowA).click();
   const player = page.frameLocator('.player-iframe');
   const opener = player.locator('aspect-widget-periodic-table button');
@@ -124,6 +128,77 @@ test('the preview context stays available after an ASPECT widget is cancelled or
     await expect(capture).toBeEnabled();
     await settings.click();
   }
+});
+
+test('widget answers survive preview and paging changes before saving', async ({ page }) => {
+  await holdAnswerReport(page, 'V1', 'H');
+  await openPreview(page, {
+    definition: periodicTableDefinition(),
+    saved: {
+      stateVariableCodes: JSON.stringify([{ id: 'Context', status: 'VALUE_CHANGED', value: '1' }]),
+      elementCodes: JSON.stringify([{ id: 'V1', status: 'VALUE_CHANGED', value: 'O' }]),
+    },
+  });
+  await page.locator(rowA).click();
+  await page.getByText('Vorschau einstellen ▾', { exact: true }).click();
+  const mode = page.locator('#preview-context-mode');
+  const paging = page.locator('#preview-paging-mode');
+  const solution = page.getByRole('button', { name: 'Musterlösung anzeigen' });
+  const player = page.frameLocator('.player-iframe');
+  const symbol = player.locator('.element-square');
+  await mode.selectOption('answers');
+  await expect(symbol).toHaveText('O');
+  await player.locator('aspect-widget-periodic-table button').click();
+  const dialog = page.getByRole('dialog', { name: 'Periodensystem' });
+  await dialog.frameLocator('iframe').locator('button').getByText('H', { exact: true }).click();
+  await dialog.getByRole('button', { name: 'Übernehmen' }).click();
+  await expect(symbol).toHaveText('H');
+  await page.waitForFunction(() => (window as any).heldAnswer);
+  await expect(mode).toBeDisabled();
+  await expect(paging).toBeDisabled();
+  await expect(solution).toBeDisabled();
+  await page.evaluate(() => (window as any).releaseAnswer());
+  await expect(solution).toBeEnabled();
+  await mode.selectOption('reference');
+  await expect(symbol).toHaveCount(0);
+  await mode.selectOption('answers');
+  await expect(symbol).toHaveText('H');
+  // The new iframe may only report a page change when the restored answers are identical.
+  await page.locator('.player-iframe').evaluate((frame) => frame.setAttribute('data-old', ''));
+  await paging.selectOption('concat-scroll');
+  await expect(page.locator('.player-iframe:not([data-old])')).toBeVisible();
+  await expect(symbol).toHaveText('H');
+
+  const saveUrl = `**/api/ap/${AP_ID}/items/*/response-state`;
+  await page.route(saveUrl, (route) => route.fulfill({ json: {} }));
+  await page.locator('.player-actions-menu > summary').click();
+  await page.getByRole('button', { name: 'Player-Eingaben speichern …' }).click();
+  const request = page.waitForRequest(saveUrl, { timeout: 10_000 });
+  await page.locator('.overlay-dialog').getByRole('button', { name: '💾 Speichern' }).click();
+  const { responseData } = (await request).postDataJSON();
+  expect(JSON.parse(responseData.elementCodes)).toContainEqual(
+    expect.objectContaining({ id: 'V1', value: 'H' }),
+  );
+});
+
+test('Escape in the widget dialog leaves the player fullscreen fallback open', async ({ page }) => {
+  await openPreview(page, { definition: periodicTableDefinition() });
+  await page.locator(rowA).click();
+  const container = page.locator('.player-container');
+  await container.evaluate((element) => {
+    Object.defineProperty(element, 'requestFullscreen', { value: undefined });
+  });
+  await page.getByRole('button', { name: 'Player-Vorschau im Vollbild anzeigen' }).click();
+  await expect(container).toHaveClass(/player-fullscreen-fallback/);
+  const opener = page.frameLocator('.player-iframe').locator('aspect-widget-periodic-table button');
+  await opener.click();
+  const dialog = page.getByRole('dialog', { name: 'Periodensystem' });
+  await dialog.getByRole('button', { name: 'Werkzeug schließen' }).press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  await expect(container).toHaveClass(/player-fullscreen-fallback/);
+  await page.getByRole('button', { name: 'Vollbild der Player-Vorschau beenden' }).press('Escape');
+  await expect(container).not.toHaveClass(/player-fullscreen-fallback/);
 });
 
 test('real Aspect switches stimulus A → B → A and blocks synthetic answer saving', async ({
@@ -326,43 +401,51 @@ test('media history uses the original flow and a captured context retains its st
   await expect(frame.getByText('Bleibender Medienstimulus', { exact: true })).toBeVisible();
 });
 
+async function holdAnswerReport(page: Page, id: string, value: string) {
+  // Hold the real player's answer report to make the DOM/protocol race deterministic.
+  await page.addInitScript(
+    ({ id, value }) => {
+      const state = window as typeof window & {
+        heldAnswer?: unknown;
+        releaseAnswer?: () => void;
+      };
+      let holding = true;
+      window.addEventListener(
+        'message',
+        (event) => {
+          if (!holding || event.data?.type !== 'vopStateChangedNotification') return;
+          const codes = event.data.unitState?.dataParts?.elementCodes;
+          if (
+            !codes ||
+            !JSON.parse(codes).some(
+              (code: { id: string; value: unknown }) => code.id === id && code.value === value,
+            )
+          )
+            return;
+          event.stopImmediatePropagation();
+          state.heldAnswer = event.data;
+        },
+        true,
+      );
+      state.releaseAnswer = () => {
+        holding = false;
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data: state.heldAnswer,
+            source:
+              document.querySelector<HTMLIFrameElement>('iframe.player-iframe')!.contentWindow,
+          }),
+        );
+      };
+    },
+    { id, value },
+  );
+}
+
 test('context capture waits for the state report following a newly visible item', async ({
   page,
 }) => {
-  // Hold the real player's answer report to make the DOM/protocol race deterministic.
-  await page.addInitScript(() => {
-    const state = window as typeof window & {
-      holdAnswer?: boolean;
-      heldAnswer?: unknown;
-      releaseAnswer?: () => void;
-    };
-    window.addEventListener(
-      'message',
-      (event) => {
-        if (!state.holdAnswer || event.data?.type !== 'vopStateChangedNotification') return;
-        const codes = event.data.unitState?.dataParts?.elementCodes;
-        if (
-          !codes ||
-          !JSON.parse(codes).some(
-            (code: { id: string; value: unknown }) => code.id === 'Gate' && code.value === 'open',
-          )
-        )
-          return;
-        event.stopImmediatePropagation();
-        state.heldAnswer = event.data;
-      },
-      true,
-    );
-    state.releaseAnswer = () => {
-      state.holdAnswer = false;
-      window.dispatchEvent(
-        new MessageEvent('message', {
-          data: state.heldAnswer,
-          source: document.querySelector<HTMLIFrameElement>('iframe.player-iframe')!.contentWindow,
-        }),
-      );
-    };
-  });
+  await holdAnswerReport(page, 'Gate', 'open');
   await openPreview(page, { definition: responseVisibilityDefinition() });
   await page.locator(rowA).click();
   await page.getByText('Vorschau einstellen ▾', { exact: true }).click();
@@ -374,9 +457,6 @@ test('context capture waits for the state report following a newly visible item'
   });
   await expect(frame.getByRole('textbox')).toBeVisible();
   await expect(capture).toBeEnabled();
-  await page.evaluate(() => {
-    (window as any).holdAnswer = true;
-  });
   await frame.getByRole('textbox').fill('open');
   await expect(frame.getByText('Aufgabe A', { exact: true })).toBeVisible();
   await page.waitForFunction(() => (window as any).heldAnswer);

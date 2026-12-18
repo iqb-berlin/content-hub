@@ -20,7 +20,7 @@ function createService() {
     hasPendingWidgetAnswer: false,
     activePlayerSessionId: 'session' as string | null,
     responseSessionToken: {},
-    currentResponseData: { answers: 'current' } as Record<string, unknown> | null,
+    responseDataForSave: { answers: 'current' } as Record<string, unknown> | null,
     markResponseStateSaved: vi.fn(),
     clearResponseState: vi.fn(),
   };
@@ -47,7 +47,7 @@ describe('response-state save rules', () => {
     service.confirmSaveResponseState();
     expect(api.saveResponseState).not.toHaveBeenCalled();
     expect(service.confirmDialogError).toContain('noch nicht bestätigt');
-    player.currentResponseData = { answers: 'updated' };
+    player.responseDataForSave = { answers: 'updated' };
     player.hasPendingWidgetAnswer = false;
     service.confirmSaveResponseState();
     expect(api.saveResponseState).toHaveBeenCalledWith(
@@ -73,7 +73,7 @@ describe('response-state save rules', () => {
       'row::1',
     );
     expect(service.confirmDialogState).toBe('saving');
-    player.currentResponseData = { answers: 'new unsaved edit' };
+    player.responseDataForSave = { answers: 'new unsaved edit' };
     mutation.next({});
     expect(player.markResponseStateSaved).toHaveBeenCalledWith({ answers: 'current' });
     expect(service.confirmDialogState).toBe('idle');
@@ -87,13 +87,15 @@ describe('response-state save rules', () => {
     ['loading', 'noch geladen'],
     ['no item', 'Kein Zustand'],
     ['no answers', 'Kein Zustand'],
+    ['pending widget', 'noch nicht bestätigt'],
   ])('explains why %s cannot be saved', (condition, message) => {
     const { service, api, player, context } = createService();
     if (condition === 'synthetic') player.syntheticPreviewState = true;
     if (condition === 'solution') context.isCorrectSolutionActive = true;
     if (condition === 'loading') context.previewReady = false;
     if (condition === 'no item') context.selectedItem = null;
-    if (condition === 'no answers') player.currentResponseData = null;
+    if (condition === 'no answers') player.responseDataForSave = null;
+    if (condition === 'pending widget') player.hasPendingWidgetAnswer = true;
     service.saveCurrentResponseState();
     expect(service.showSaveConfirmDialog).toBe(true);
     expect(service.confirmDialogError).toContain(message);

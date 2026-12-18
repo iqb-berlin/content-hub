@@ -71,7 +71,7 @@ export class ItemExplorerResponseStateService implements OnDestroy {
     } else if (!context.previewReady) {
       this.confirmDialogError =
         'Der Zustand des ausgewählten Items wird noch geladen. Bitte versuchen Sie es gleich erneut.';
-    } else if (!context.selectedItem || !this.player.currentResponseData) {
+    } else if (!context.selectedItem || !this.player.responseDataForSave) {
       this.confirmDialogError =
         'Kein Zustand zum Speichern vorhanden. Bitte füllen Sie zuerst das Formular aus.';
     } else if (this.player.hasPendingWidgetAnswer) {
@@ -90,7 +90,7 @@ export class ItemExplorerResponseStateService implements OnDestroy {
         'Ein vorbereiteter Vorschauzustand kann nicht als Antwortzustand gespeichert werden.';
       return;
     }
-    const responseData = this.player.currentResponseData;
+    const responseData = this.player.responseDataForSave;
     const responseItem = context.selectedItem;
     if (
       !responseItem ||

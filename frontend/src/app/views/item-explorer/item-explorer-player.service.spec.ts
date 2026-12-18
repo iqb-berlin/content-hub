@@ -608,16 +608,54 @@ describe('ItemExplorerPlayerService', () => {
     );
     expect(player.capturePreviewContext(request)).toBeNull();
     expect(player.hasPendingWidgetAnswer).toBe(true);
+    // A report for other data parts does not acknowledge the widget's element code.
+    player.handlePlayerMessage(
+      {
+        type: 'vopStateChangedNotification',
+        sessionId: player.activePlayerSessionId,
+        timeStamp: 118,
+        unitState: { dataParts: { stateVariableCodes: '[]' } },
+      },
+      { ready: true, solutionActive: false },
+    );
+    expect(player.hasPendingWidgetAnswer).toBe(true);
+    expect(player.hasCurrentResponseState).toBe(false);
     respond(120, 'open');
     expect(player.hasPendingWidgetAnswer).toBe(false);
     expect(player.hasCurrentResponseState).toBe(true);
     expect(player.capturePreviewContext(request)?.dataParts).toEqual({
+      stateVariableCodes: '[]',
       elementCodes: JSON.stringify([{ id: 'gate', value: 'open' }]),
     });
     changedAt.mockReturnValue(130);
     expect(player.capturePreviewContext(request)).toBeNull();
     player.beginSelection();
     expect(player.hasCurrentResponseState).toBe(false);
+    player.ngOnDestroy();
+  });
+
+  it('protects a pending widget edit only for the lifetime of its answer session', () => {
+    vi.useFakeTimers();
+    const { player, dom, request } = createPlayer();
+    player.start(request);
+    const sessionId = player.activePlayerSessionId;
+    Object.assign(dom, { getLastWidgetChangeTime: () => 100 });
+    player.changePreviewMode('flow');
+    player.onPagingModeChange('concat-scroll');
+    expect(player.previewMode).toBe('reference');
+    expect(player.pagingMode).toBe('separate');
+    expect(player.playerFrameRefreshPending).toBe(false);
+    expect(player.activePlayerSessionId).toBe(sessionId);
+    player.beginSelection();
+    expect(player.hasPendingWidgetAnswer).toBe(false);
+    player.start({
+      ...request,
+      solution: { status: 'available', responses: [], message: '' },
+    });
+    // Solution edits are deliberately ignored, so waiting for a report would lock the UI.
+    expect(player.hasPendingWidgetAnswer).toBe(false);
+    player.changePreviewMode('flow');
+    expect(player.previewMode).toBe('flow');
     player.ngOnDestroy();
   });
 
@@ -760,15 +798,18 @@ describe('ItemExplorerPlayerService', () => {
       player.applyResponseState(response('saved'));
       player.changePreviewMode('answers');
       player.start(request);
+      expect(player.responseDataForSave).toBeNull();
       report('first edit');
       // Retain an older answer cache before receiving the latest edit.
       player.changePreviewMode('reference');
       player.start(request);
+      expect(player.responseDataForSave).toBeNull();
       player.changePreviewMode('answers');
       player.start(request);
       report('latest edit');
 
       player.onPagingModeChange();
+      expect(player.responseDataForSave).toBeNull();
       vi.advanceTimersByTime(50);
       player.onPlayerLoaded();
       player.start(request);
@@ -776,6 +817,8 @@ describe('ItemExplorerPlayerService', () => {
         response('latest edit'),
       );
       expect(player.currentResponseData).toBeNull();
+      expect(player.responseDataForSave).toEqual(response('latest edit'));
+      expect(player.hasCurrentResponseState).toBe(false);
 
       // Neither a restored-session report nor a solution snapshot may refresh the cache.
       player.changePreviewMode('reference');
@@ -786,6 +829,19 @@ describe('ItemExplorerPlayerService', () => {
         response('latest edit'),
       );
       expect(player.isAnswerSession).toBe(true);
+      const restored = player.responseDataForSave;
+      expect(restored).toEqual(response('latest edit'));
+      const interaction = vi.fn(() => 200);
+      Object.assign(dom, { getLastInteractionTime: interaction });
+      expect(player.responseDataForSave).toBeNull();
+
+      // Even if the same data is loaded for another item, it has not been reported there.
+      player.beginSelection();
+      interaction.mockReturnValue(0);
+      player.applyResponseState(restored);
+      player.changePreviewMode('answers');
+      player.start(request);
+      expect(player.responseDataForSave).toBeNull();
     } finally {
       player.ngOnDestroy();
     }

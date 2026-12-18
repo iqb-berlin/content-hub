@@ -95,6 +95,7 @@ export class ItemExplorerPreviewComponent implements OnDestroy, ItemExplorerPlay
   @HostListener('document:keydown', ['$event'])
   handlePlayerFullscreenKeydown(event: KeyboardEvent): void {
     if (event.key !== 'Escape' || !this.isPlayerFullscreenFallback) return;
+    if (event.defaultPrevented || document.querySelector('dialog[open]')) return;
     this.closePlayerFullscreenFallback();
   }
 

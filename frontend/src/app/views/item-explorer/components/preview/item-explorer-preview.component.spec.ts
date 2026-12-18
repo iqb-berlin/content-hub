@@ -234,8 +234,8 @@ describe('ItemExplorerPreviewComponent', () => {
   it('offers a labelled, non-persistent correct-solution mode', () => {
     expect(template).toContain('(click)="vm.toggleCorrectSolution()"');
     expect(template).toContain('[attr.aria-pressed]="vm.correctSolutionRequested"');
-    expect(template).toContain(
-      '[disabled]="!vm.canPreviewSelectedItem && !vm.correctSolutionRequested"',
+    expect(template.replace(/\s+/g, ' ')).toContain(
+      'vm.hasPendingWidgetAnswer || (!vm.canPreviewSelectedItem && !vm.correctSolutionRequested)',
     );
     expect(template).toContain('Musterlösung – nicht gespeichert');
     expect(template).toContain('Keine eindeutige Musterlösung');
