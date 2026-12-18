@@ -4,6 +4,9 @@ import { ApiService } from '../../core/services/api.service';
 import type { ExplorerItem } from './item-explorer.models';
 import { ItemExplorerPlayerService } from './item-explorer-player.service';
 
+const PENDING_WIDGET_MESSAGE =
+  'Der Player hat die letzte Änderung noch nicht bestätigt. Bitte erneut versuchen.';
+
 export interface ItemExplorerResponseStateContext {
   apId: string;
   selectedItem: ExplorerItem | null;
@@ -68,9 +71,11 @@ export class ItemExplorerResponseStateService implements OnDestroy {
     } else if (!context.previewReady) {
       this.confirmDialogError =
         'Der Zustand des ausgewählten Items wird noch geladen. Bitte versuchen Sie es gleich erneut.';
-    } else if (!context.selectedItem || !this.player.currentResponseData) {
+    } else if (!context.selectedItem || !this.player.responseDataForSave) {
       this.confirmDialogError =
         'Kein Zustand zum Speichern vorhanden. Bitte füllen Sie zuerst das Formular aus.';
+    } else if (this.player.hasPendingWidgetAnswer) {
+      this.confirmDialogError = PENDING_WIDGET_MESSAGE;
     } else {
       this.confirmDialogError = '';
     }
@@ -85,7 +90,7 @@ export class ItemExplorerResponseStateService implements OnDestroy {
         'Ein vorbereiteter Vorschauzustand kann nicht als Antwortzustand gespeichert werden.';
       return;
     }
-    const responseData = this.player.currentResponseData;
+    const responseData = this.player.responseDataForSave;
     const responseItem = context.selectedItem;
     if (
       !responseItem ||
@@ -100,6 +105,10 @@ export class ItemExplorerResponseStateService implements OnDestroy {
       return;
     }
 
+    if (this.player.hasPendingWidgetAnswer) {
+      this.confirmDialogError = PENDING_WIDGET_MESSAGE;
+      return;
+    }
     this.confirmDialogState = 'saving';
     const responseSession = this.player.responseSessionToken;
     this.api

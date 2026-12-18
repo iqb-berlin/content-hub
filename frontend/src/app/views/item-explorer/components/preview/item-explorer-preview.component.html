@@ -66,7 +66,11 @@
           >
             Vorschau einstellen ▾
           </summary>
-          <div class="preview-settings-body">
+          <fieldset
+            class="preview-settings-body"
+            aria-label="Vorschau einstellen"
+            [disabled]="vm.hasPendingWidgetAnswer"
+          >
             @if (vm.itemExplorerConditionalVisibilityEnabled) {
               <div class="preview-target-selector">
                 <label for="preview-context-mode">Ansicht</label>
@@ -92,8 +96,7 @@
                 id="preview-paging-mode"
                 aria-label="Seitendarstellung der Player-Vorschau"
                 [ngModel]="vm.pagingMode"
-                (ngModelChange)="vm.setPagingMode($event)"
-                (change)="vm.onPagingModeChange()"
+                (ngModelChange)="vm.onPagingModeChange($event)"
                 [disabled]="!vm.canPreviewSelectedItem"
               >
                 <option value="separate">Einzelseiten</option>
@@ -282,7 +285,7 @@
                 <p class="preview-warning">{{ vm.previewUnavailableMessage }}</p>
               }
             }
-          </div>
+          </fieldset>
         </details>
         @if (vm.previewUnavailableReason) {
           <div class="preview-warning">
@@ -319,7 +322,10 @@
             type="button"
             class="btn btn-outline btn-sm btn-state"
             (click)="vm.toggleCorrectSolution()"
-            [disabled]="!vm.canPreviewSelectedItem && !vm.correctSolutionRequested"
+            [disabled]="
+              vm.hasPendingWidgetAnswer ||
+              (!vm.canPreviewSelectedItem && !vm.correctSolutionRequested)
+            "
             [attr.aria-pressed]="vm.correctSolutionRequested"
             [title]="vm.correctSolutionToggleTitle"
           >

@@ -301,12 +301,6 @@
 .preview-settings[open] {
   flex-basis: 100%;
 }
-.preview-settings-body {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding-top: 12px;
-}
 .preview-warning {
   flex-basis: 100%;
 }
@@ -363,6 +357,10 @@
   justify-self: end;
 }
 .preview-settings-body {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 12px 0 0;
   grid-column: 1 / -1;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

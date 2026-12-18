@@ -264,11 +264,14 @@ export class ItemExplorerFacade implements OnDestroy {
   get hasCurrentResponseState() {
     return this.player.hasCurrentResponseState;
   }
+  get hasPendingWidgetAnswer() {
+    return this.player.hasPendingWidgetAnswer;
+  }
 
   setPreviewMode(value: string): void {
-    if (!['reference', 'answers', 'flow'].includes(value)) return;
+    if (value !== 'reference' && value !== 'answers' && value !== 'flow') return;
+    if (!this.player.changePreviewMode(value)) return;
     this.previewUserFacingMessage = '';
-    this.player.changePreviewMode(value as 'reference' | 'answers' | 'flow');
     this.correctSolutionRequested = false;
     if (
       this.selectedItem &&
@@ -511,6 +514,7 @@ export class ItemExplorerFacade implements OnDestroy {
   private previewSlowTimer: ReturnType<typeof setTimeout> | null = null;
   private useLegacyDropListIds = false;
   private playerReadyTiming: ItemExplorerTimingToken | null = null;
+  private deferredRestartSessionId: string | null = null;
   itemListSlow = false;
   previewSlow = false;
   previewLoadPhase = '';
@@ -917,7 +921,10 @@ export class ItemExplorerFacade implements OnDestroy {
 
   get canSaveCurrentResponseState(): boolean {
     return (
-      !this.previewUpdateInProgress && !this.isCorrectSolutionActive && this.player.isAnswerSession
+      !this.previewUpdateInProgress &&
+      !this.isCorrectSolutionActive &&
+      this.player.isAnswerSession &&
+      !this.hasPendingWidgetAnswer
     );
   }
 
@@ -1281,10 +1288,6 @@ export class ItemExplorerFacade implements OnDestroy {
 
   setCustomPreviewTargetDraft(value: string): void {
     this.coding.customPreviewTargetDraft = value;
-  }
-
-  setPagingMode(value: ItemExplorerFacade['pagingMode']): void {
-    this.player.pagingMode = value;
   }
 
   setColumnFilterText(value: string): void {
@@ -2256,7 +2259,7 @@ export class ItemExplorerFacade implements OnDestroy {
   }
 
   toggleCorrectSolution(): void {
-    if (!this.selectedItem) return;
+    if (!this.selectedItem || this.hasPendingWidgetAnswer) return;
 
     const wasActive = this.isCorrectSolutionActive;
     this.correctSolutionRequested = !this.correctSolutionRequested;
@@ -2343,8 +2346,8 @@ export class ItemExplorerFacade implements OnDestroy {
     this.startPlayerIfReady();
   }
 
-  onPagingModeChange(): void {
-    this.player.onPagingModeChange();
+  onPagingModeChange(mode: ItemExplorerFacade['pagingMode']): void {
+    this.player.onPagingModeChange(mode);
   }
 
   handlePlayerMessage(msg: unknown): void {
@@ -2374,10 +2377,24 @@ export class ItemExplorerFacade implements OnDestroy {
       ready: this.previewCoordinator.status.kind === 'ready',
       solutionActive: this.isCorrectSolutionActive,
     });
+    if (
+      this.deferredRestartSessionId &&
+      this.deferredRestartSessionId === this.player.activePlayerSessionId &&
+      !this.hasPendingWidgetAnswer
+    ) {
+      this.startPlayerIfReady();
+    }
   }
 
   private startPlayerIfReady(): void {
     if (!this.selectedItem || this.previewCoordinator.status.kind !== 'ready') return;
+    // A shared preview update can request a restart even while the controls are disabled.
+    // Recompute the request after the current session reports the edited element codes.
+    if (this.hasPendingWidgetAnswer) {
+      this.deferredRestartSessionId = this.player.activePlayerSessionId;
+      return;
+    }
+    this.deferredRestartSessionId = null;
     const target = this.getEffectivePlayerTarget(this.selectedItem);
     const result = this.player.start({
       item: this.selectedItem,

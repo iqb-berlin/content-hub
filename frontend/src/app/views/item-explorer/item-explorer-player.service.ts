@@ -35,6 +35,7 @@ interface PreviewResponseSession {
   initialDataParts: Record<string, any>;
   dataParts: Record<string, any> | null;
   reportedAt: number;
+  elementCodesReportedAt?: number;
 }
 
 interface PresentationSession {
@@ -84,6 +85,7 @@ export class ItemExplorerPlayerService implements OnDestroy {
   }
 
   private workingAnswerData: Record<string, any> | null = null;
+  private lastReportedAnswers: Record<string, any> | null = null;
   private flowStarted = false;
   private currentPlayerPageId = '0';
   private pendingFlowPage: string | null = null;
@@ -246,11 +248,34 @@ export class ItemExplorerPlayerService implements OnDestroy {
     return this.responseSession.dataParts;
   }
 
+  get responseDataForSave(): Record<string, any> | null {
+    if (this.currentResponseData) return this.currentResponseData;
+    // ASPECT may report only page changes when restarted with an unchanged answer.
+    // Reuse only the exact snapshot reported for this selection, until the next input.
+    if (
+      this.activePlayerSessionId &&
+      this.isAnswerSession &&
+      this.responseSession.initialDataParts === this.lastReportedAnswers &&
+      !this.playerDom?.getLastInteractionTime?.()
+    ) {
+      return this.lastReportedAnswers;
+    }
+    return null;
+  }
+
+  // Solution sessions deliberately ignore edits. Never wait for their acknowledgement.
+  get hasPendingWidgetAnswer(): boolean {
+    if (!this.activePlayerSessionId || this.responseSession.origin === 'solution') return false;
+    const changedAt = this.playerDom?.getLastWidgetChangeTime?.() ?? 0;
+    return changedAt > 0 && (this.responseSession.elementCodesReportedAt ?? 0) <= changedAt;
+  }
+
   get hasCurrentResponseState(): boolean {
     const changedAt = this.playerDom?.getLastInteractionTime?.() || 0;
     return (
       this.pendingFlowPage === null &&
       !!this.currentResponseData &&
+      !this.hasPendingWidgetAnswer &&
       (!changedAt || this.responseSession.reportedAt > changedAt)
     );
   }
@@ -314,6 +339,7 @@ export class ItemExplorerPlayerService implements OnDestroy {
   applyResponseState(data: Record<string, any> | null, isFallback = false): void {
     if (this.destroyed) return;
     this.savedResponseData = data && Object.keys(data).length ? data : null;
+    this.lastReportedAnswers = null;
     this.workingAnswerData = null;
     this.responseBeforeSolution = null;
     this.responseSession.dataParts = null;
@@ -332,6 +358,7 @@ export class ItemExplorerPlayerService implements OnDestroy {
     this.flowStarted = false;
     this.pendingFlowPage = null;
     this.workingAnswerData = null;
+    this.lastReportedAnswers = null;
     this.savedResponseData = null;
     this.hasResponseState = false;
     this.isFallbackState = false;
@@ -384,8 +411,9 @@ export class ItemExplorerPlayerService implements OnDestroy {
     if (!this.destroyed && this.unit && this.playerDom?.hasFrame()) this.playerFrameReady = true;
   }
 
-  onPagingModeChange() {
-    if (this.destroyed) return;
+  onPagingModeChange(mode = this.pagingMode) {
+    if (this.destroyed || this.hasPendingWidgetAnswer) return;
+    this.pagingMode = mode;
     this.invalidateSession();
     const src = this.playerSrcDoc;
     this.playerFrameReady = false;
@@ -456,6 +484,13 @@ export class ItemExplorerPlayerService implements OnDestroy {
           // Receipt time cannot prove freshness: an older snapshot may already be queued.
           const reportedAt = Number(playerMessage['timeStamp']);
           this.responseSession.reportedAt = Number.isFinite(reportedAt) ? reportedAt : 0;
+          // Other data parts may arrive first and still carry the previous merged answer.
+          if (typeof playerMessage['unitState'].dataParts.elementCodes === 'string') {
+            this.responseSession.elementCodesReportedAt = this.responseSession.reportedAt;
+            if (this.isAnswerSession && !this.hasPendingWidgetAnswer) {
+              this.lastReportedAnswers = this.responseSession.dataParts;
+            }
+          }
           this.responseBeforeSolution = null;
         }
         this.advancePresentation();
@@ -664,7 +699,8 @@ export class ItemExplorerPlayerService implements OnDestroy {
     return { kind: 'started' };
   }
 
-  changePreviewMode(mode: 'reference' | 'answers' | 'flow'): void {
+  changePreviewMode(mode: 'reference' | 'answers' | 'flow'): boolean {
+    if (this.hasPendingWidgetAnswer) return false;
     // A solution keeps the real answers separately; a restored answer session
     // may only have its initial snapshot until the next player notification.
     const answers = this.isAnswerSession
@@ -683,6 +719,7 @@ export class ItemExplorerPlayerService implements OnDestroy {
     if (mode !== this.previewMode) this.flowStarted = false;
     this.pendingFlowPage = null;
     this.previewMode = mode;
+    return true;
   }
 
   capturePreviewContext(request: {

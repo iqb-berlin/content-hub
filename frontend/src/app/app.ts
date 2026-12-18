@@ -1,5 +1,6 @@
 import { AfterViewChecked, Component, OnInit, OnDestroy, ViewChild } from '@angular/core';
 import { PackageSwitchLinkComponent } from './shared/components/package-switch-link.component';
+import { VeronaWidgetHostComponent } from './shared/components/verona-widget-host.component';
 import { RouterOutlet, RouterLink, Router } from '@angular/router';
 import { AuthService } from './core/services/auth.service';
 import { holdPackageDraftLock } from './core/services/package-switch-lock';
@@ -11,7 +12,7 @@ import { BuildVersion } from './core/models/api.models';
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, PackageSwitchLinkComponent],
+  imports: [RouterOutlet, RouterLink, PackageSwitchLinkComponent, VeronaWidgetHostComponent],
   template: `
     <header class="app-header">
       <a routerLink="/" class="header-left logo" aria-label="Content Hub – Startseite">
@@ -65,6 +66,7 @@ import { BuildVersion } from './core/models/api.models';
     <main class="app-main" [attr.inert]="leavingPackage ? '' : null">
       <router-outlet (activate)="trackPackageView()" />
     </main>
+    <app-verona-widget-host />
     <footer class="app-footer">
       @if (buildVersion) {
         <span [class.version-mismatch]="versionMismatch" [title]="versionTitle"

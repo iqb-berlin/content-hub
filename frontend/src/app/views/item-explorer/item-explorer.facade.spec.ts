@@ -5573,7 +5573,8 @@ describe('ItemExplorerFacade', () => {
       component.player.definitionContent = '{"pages":[]}';
       setPreviewStatus(component, 'ready');
 
-      component.onPagingModeChange();
+      component.onPagingModeChange('concat-scroll');
+      expect(component.pagingMode).toBe('concat-scroll');
 
       expect(component.isPreviewLoading).toBe(true);
       expect(component.shouldRenderPlayerFrame).toBe(false);
@@ -9205,6 +9206,60 @@ describe('response mutation completion belongs to its player session', () => {
 });
 
 describe('solution and visibility preview provenance', () => {
+  it('blocks solution and view changes and retries a pending restart with the new widget answer', () => {
+    vi.useFakeTimers();
+    const component = createFacade();
+    const dom = registerPlayerDom(component);
+    try {
+      component.selectedItem = {
+        itemId: 'A',
+        unitId: 'UNIT',
+        variableId: 'target',
+        metadata: {},
+      } as any;
+      component.player.unit = { id: 'UNIT', dependencies: [] };
+      component.player.definitionContent = JSON.stringify({
+        pages: [{ sections: [{ elements: [{ alias: 'target' }] }] }],
+      });
+      component.coding.correctSolutionPrefill = {
+        status: 'available',
+        responses: [{ id: 'target', status: 'VALUE_CHANGED', value: 'solution' }],
+        message: '',
+      };
+      setPreviewStatus(component, 'ready');
+      component.onPlayerLoaded();
+      const { sessionId } = dom.postMessage.mock.calls[0][0];
+      const report = (timeStamp: number, value: string, id = sessionId) =>
+        component.handlePlayerMessage({
+          type: 'vopStateChangedNotification',
+          sessionId: id,
+          timeStamp,
+          unitState: {
+            dataParts: {
+              elementCodes: JSON.stringify([{ id: 'target', status: 'VALUE_CHANGED', value }]),
+            },
+          },
+        });
+      report(90, 'O');
+      Object.assign(dom, { getLastWidgetChangeTime: () => 100 });
+      component.toggleCorrectSolution();
+      component.setPreviewMode('flow');
+      expect(component.correctSolutionRequested).toBe(false);
+      expect(component.previewMode).toBe('reference');
+      expect(component.canSaveCurrentResponseState).toBe(false);
+      component.onPlayerLoaded();
+      report(110, 'stale', 'previous-session');
+      expect(dom.postMessage).toHaveBeenCalledOnce();
+      report(120, 'H');
+      expect(dom.postMessage).toHaveBeenCalledTimes(2);
+      const restarted = dom.postMessage.mock.calls[1][0];
+      expect(JSON.parse(restarted.unitState.dataParts.elementCodes)[0].value).toBe('H');
+    } finally {
+      destroyFacade(component);
+      vi.useRealTimers();
+    }
+  });
+
   it.each([false, true])(
     'restores the normal preview after solution toggles (conditional=%s)',
     (conditional) => {

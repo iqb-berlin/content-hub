@@ -4,6 +4,7 @@ const backendPort = 3100;
 const frontendPort = 4300;
 const databaseName = process.env['DB_DATABASE'] || '';
 const crossBrowserSpecs = [
+  '**/chemistry-widgets.spec.ts',
   '**/item-explorer-sticky-visual.spec.ts',
   '**/item-comment-refresh.spec.ts',
   '**/item-explorer-interaction-regression.spec.ts',

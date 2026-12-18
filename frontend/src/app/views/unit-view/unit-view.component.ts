@@ -1,3 +1,4 @@
+import { PlayerWidgetSession } from '../../core/utils/player-widget-session';
 import {
   afterNextRender,
   ChangeDetectorRef,
@@ -1222,6 +1223,7 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
   ],
 })
 export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
+  private readonly widgetSession = new PlayerWidgetSession(() => this.playerInputHandler());
   @ViewChild('playerFrame') playerFrame!: ElementRef<HTMLIFrameElement>;
   @ViewChild(ReviewPlayerPreviewDirective)
   private reviewPlayerPreview?: ReviewPlayerPreviewDirective;
@@ -1777,6 +1779,7 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
     this.playerSrcDoc = null;
     this.useLegacyDropListIds = false;
     this.playerFrameReady = false;
+    this.widgetSession.release();
     this.playerSessionId = null;
     this.playerPageIds = [];
     this.definitionHasSingleScrollPage = false;
@@ -1855,6 +1858,7 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   ngOnDestroy() {
+    this.widgetSession.release();
     this.authSubscription?.unsubscribe();
     this.commentDrafts.clear();
     this.resetCommentItems();
@@ -1891,6 +1895,7 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
         : null;
     if (this.printMode !== 'off') this.solutionVisible = false;
     this.playerFrameReady = false;
+    this.widgetSession.release();
     this.playerSessionId = null;
     if (!this.reviewMode) this.initializePageNavigation();
     this.playerSrcDoc = null;
@@ -2132,7 +2137,7 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   private sendToPlayer(msg: any) {
-    this.playerFrame?.nativeElement?.contentWindow?.postMessage(msg, '*');
+    this.widgetSession.postMessage(this.playerFrame?.nativeElement?.contentWindow, msg);
   }
 
   navigateToPage(page: number) {
