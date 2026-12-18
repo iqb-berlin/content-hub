@@ -93,6 +93,39 @@ async function openPreview(
   await expect(page.locator(rowA)).toBeVisible();
 }
 
+test('the preview context stays available after an ASPECT widget is cancelled or confirmed', async ({
+  page,
+}) => {
+  const definition = conditionalVisibilityDefinition();
+  Object.assign(definition.pages[1].sections[0].elements[0], {
+    type: 'widget-periodic-table',
+    maxNumberOfSelections: 1,
+  });
+  await openPreview(page, { definition });
+  await page.locator(rowA).click();
+  const player = page.frameLocator('.player-iframe');
+  const opener = player.locator('aspect-widget-periodic-table button');
+  const dialog = page.getByRole('dialog', { name: 'Periodensystem' });
+  const settings = page.getByText('Vorschau einstellen ▾', { exact: true });
+  const capture = page.getByRole('button', { name: 'Diese Itemansicht als Kontext übernehmen' });
+  for (const [selection, action, expected] of [
+    ['H', 'Übernehmen', 'H'],
+    ['O', 'Abbrechen', 'H'],
+    ['O', 'Übernehmen', 'O'],
+    [null, 'Übernehmen', 'O'],
+  ] as const) {
+    await opener.click();
+    const table = dialog.frameLocator('iframe');
+    await expect(table.getByText('H', { exact: true }).first()).toBeVisible();
+    if (selection) await table.getByText(selection, { exact: true }).first().click();
+    await dialog.getByRole('button', { name: action }).click();
+    await expect(player.locator('.element-square')).toHaveText(expected);
+    await settings.click();
+    await expect(capture).toBeEnabled();
+    await settings.click();
+  }
+});
+
 test('real Aspect switches stimulus A → B → A and blocks synthetic answer saving', async ({
   page,
 }) => {

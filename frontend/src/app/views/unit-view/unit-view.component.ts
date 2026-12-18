@@ -1223,7 +1223,7 @@ function isUnitDefinition(dependency: { type?: string }): boolean {
   ],
 })
 export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
-  private readonly widgetSession = new PlayerWidgetSession();
+  private readonly widgetSession = new PlayerWidgetSession(() => this.playerInputHandler());
   @ViewChild('playerFrame') playerFrame!: ElementRef<HTMLIFrameElement>;
   @ViewChild(ReviewPlayerPreviewDirective)
   private reviewPlayerPreview?: ReviewPlayerPreviewDirective;

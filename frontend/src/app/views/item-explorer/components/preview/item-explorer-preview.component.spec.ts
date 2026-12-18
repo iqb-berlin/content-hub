@@ -15,6 +15,7 @@ import { ItemExplorerPreviewComponent } from './item-explorer-preview.component'
 import { ItemExplorerFacade } from '../../item-explorer.facade';
 import { ItemCommentThreadComponent } from '../../../comment-thread/item-comment-thread.component';
 import { ApiService } from '../../../../core/services/api.service';
+import { getPlayerFrameSession } from '../../../../core/utils/player-widget-session';
 import template from './item-explorer-preview.component.html?raw';
 import commentThreadTemplate from '../../../comment-thread/item-comment-thread.component.html?raw';
 
@@ -41,6 +42,40 @@ function createPreview() {
 }
 
 describe('ItemExplorerPreviewComponent', () => {
+  it('preserves pending inputs on widget clicks and waits for a new snapshot on commit', () => {
+    vi.useFakeTimers();
+    const { component } = createPreview();
+    const frame = document.createElement('iframe');
+    document.body.append(frame);
+    const doc = frame.contentDocument!;
+    doc.body.innerHTML = `
+      <input>
+      <aspect-widget-periodic-table><button><span>Open</span></button></aspect-widget-periodic-table>
+      <aspect-widget-molecule-editor><button>Open</button></aspect-widget-molecule-editor>`;
+    try {
+      component.playerFrame = new ElementRef(frame);
+      component.postMessage({ type: 'vopStartCommand', sessionId: 'one' });
+      const session = getPlayerFrameSession(frame.contentWindow!)!;
+      doc.querySelector('span')!.click();
+      expect(session.opener).toBe(doc.querySelector('button'));
+      expect(component.getLastInteractionTime()).toBe(0);
+      doc.querySelector('input')!.dispatchEvent(new Event('input'));
+      const pending = Date.now();
+      vi.advanceTimersByTime(20);
+      doc.querySelector<HTMLButtonElement>('aspect-widget-molecule-editor button')!.click();
+      expect(component.getLastInteractionTime()).toBe(pending);
+      session.onAnswerChange?.();
+      expect(component.getLastInteractionTime()).toBe(Date.now());
+      component.playerFrame = undefined;
+      doc.querySelector('span')!.click();
+      expect(session.opener).toBe(doc.querySelector('aspect-widget-molecule-editor button'));
+    } finally {
+      component.ngOnDestroy();
+      frame.remove();
+      vi.useRealTimers();
+    }
+  });
+
   it('tracks frame inputs and native media changes, and stops tracking replaced frames', () => {
     vi.useFakeTimers();
     const { component } = createPreview();

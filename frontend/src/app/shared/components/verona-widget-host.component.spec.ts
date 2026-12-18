@@ -13,7 +13,8 @@ function setup() {
   host['frame'] = new ElementRef({ contentWindow: widget } as HTMLIFrameElement);
   const message = (source: Window, data: object) =>
     host.onMessage({ source, data } as MessageEvent);
-  const session = new PlayerWidgetSession();
+  const onAnswerChange = vi.fn();
+  const session = new PlayerWidgetSession(onAnswerChange);
   session.postMessage(player, { type: 'vopStartCommand', sessionId: 'player-session' });
   const call = {
     type: 'vopWidgetCall',
@@ -25,6 +26,7 @@ function setup() {
   };
   return {
     player,
+    onAnswerChange,
     session,
     widget,
     host,
@@ -58,10 +60,57 @@ describe('VeronaWidgetHostComponent', () => {
     expect(s.host.active!.state).toBe('H');
     s.message(s.widget, { type: 'vowStateChangedNotification', sessionId, state: '' });
     s.host.finish(true);
+    expect(s.onAnswerChange).toHaveBeenCalledOnce();
     expect(s.player.postMessage).toHaveBeenLastCalledWith(
       { type: 'vopWidgetReturn', sessionId: 'player-session', callId: 'one', state: '' },
       '*',
     );
+    s.close();
+  });
+  it('uses the latest pending call without restarting the iframe or mixing requests', () => {
+    const s = setup();
+    const other = { postMessage: vi.fn() } as unknown as Window;
+    const otherSession = new PlayerWidgetSession();
+    otherSession.postMessage(other, { type: 'vopStartCommand', sessionId: s.call.sessionId });
+    try {
+      s.message(s.player, s.call);
+      const { widgetSession, url } = s.host.active!;
+      s.message(s.player, { ...s.call, callId: 'two', parameters: [], state: undefined });
+      s.message(other, { ...s.call, callId: 'unrelated' });
+      s.message(s.player, { ...s.call, callId: 'another-tool', widgetType: 'MOLECULE_EDITOR' });
+      expect(s.host.active!.url).toBe(url);
+      s.message(s.widget, { type: 'vowReadyNotification' });
+      expect(s.widget.postMessage).toHaveBeenCalledExactlyOnceWith(
+        { type: 'vowStartCommand', sessionId: widgetSession, parameters: [] },
+        '*',
+      );
+      s.message(s.widget, {
+        type: 'vowStateChangedNotification',
+        sessionId: widgetSession,
+        state: 'O',
+      });
+      s.message(s.player, { ...s.call, callId: 'after-start' });
+      s.host.finish(true);
+      expect(s.player.postMessage).toHaveBeenLastCalledWith(
+        { type: 'vopWidgetReturn', sessionId: s.call.sessionId, callId: 'two', state: 'O' },
+        '*',
+      );
+      expect(s.onAnswerChange).toHaveBeenCalledOnce();
+    } finally {
+      otherSession.release();
+      s.close();
+    }
+  });
+  it.each([
+    ['H', 'H'],
+    [undefined, ''],
+    [undefined, undefined],
+  ])('keeps the existing snapshot when confirming %s as %s', (initial, state) => {
+    const s = setup();
+    s.message(s.player, { ...s.call, state: initial });
+    s.host.active!.state = state;
+    s.host.finish(true);
+    expect(s.onAnswerChange).not.toHaveBeenCalled();
     s.close();
   });
   it('cancels without replacing an existing answer', () => {
@@ -69,6 +118,7 @@ describe('VeronaWidgetHostComponent', () => {
     s.message(s.player, s.call);
     s.host.active!.state = 'O';
     s.host.finish(false);
+    expect(s.onAnswerChange).not.toHaveBeenCalled();
     expect(s.player.postMessage).toHaveBeenLastCalledWith(
       { type: 'vopWidgetReturn', sessionId: 'player-session', callId: 'one' },
       '*',

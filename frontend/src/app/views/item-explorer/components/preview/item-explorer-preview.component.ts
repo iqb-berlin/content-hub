@@ -1,4 +1,7 @@
-import { PlayerWidgetSession } from '../../../../core/utils/player-widget-session';
+import {
+  aspectWidgetButton,
+  PlayerWidgetSession,
+} from '../../../../core/utils/player-widget-session';
 import { Component, ElementRef, HostListener, Inject, OnDestroy, ViewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
@@ -41,7 +44,9 @@ export class ItemExplorerPreviewComponent implements OnDestroy, ItemExplorerPlay
     this.feature.handlePlayerMessage(event.data);
   };
 
-  private readonly widgetSession = new PlayerWidgetSession();
+  private readonly widgetSession = new PlayerWidgetSession(() => {
+    this.lastInteractionTime = Date.now();
+  });
   @ViewChild('playerFrame')
   set playerFrame(value: ElementRef<HTMLIFrameElement> | undefined) {
     this.widgetSession.release();
@@ -148,6 +153,9 @@ export class ItemExplorerPreviewComponent implements OnDestroy, ItemExplorerPlay
       const target = event.target as Element | null;
       // Clicking ordinary text or focusing a control does not change player state.
       if (event.type === 'click' && !target?.closest?.('button, [role="button"]')) return;
+      // ASPECT reports no new snapshot on cancel or on an unchanged widget return.
+      // Invalidate the preview context only when the host commits a changed answer.
+      if (event.type === 'click' && aspectWidgetButton(target)) return;
       // Media UI inputs include volume. Playback/seek events below report progression.
       if (
         (event.type === 'input' || event.type === 'click') &&

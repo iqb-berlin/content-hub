@@ -3,6 +3,7 @@ import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import {
   getPlayerFrameSession,
   PLAYER_FRAME_RELEASED,
+  PlayerFrameSession,
 } from '../../core/utils/player-widget-session';
 
 const WIDGETS: Record<string, { title: string; file: string; nativeSave?: boolean }> = {
@@ -11,12 +12,14 @@ const WIDGETS: Record<string, { title: string; file: string; nativeSave?: boolea
 };
 interface WidgetCall {
   player: Window;
-  playerSession: string;
+  playerSession: PlayerFrameSession;
+  widgetType: string;
   callId: string;
   widgetSession: string;
   title: string;
   url: SafeResourceUrl;
   parameters: { key: string; value: string }[];
+  initialState?: string;
   state?: string;
   started: boolean;
   nativeSave: boolean;
@@ -113,9 +116,11 @@ interface WidgetCall {
 })
 export class VeronaWidgetHostComponent implements OnDestroy {
   active: WidgetCall | null = null;
+  private dialogElement?: HTMLDialogElement;
   @ViewChild('widgetFrame') private frame?: ElementRef<HTMLIFrameElement>;
   @ViewChild('dialog') set dialog(value: ElementRef<HTMLDialogElement> | undefined) {
-    value?.nativeElement.showModal?.();
+    this.dialogElement = value?.nativeElement;
+    this.dialogElement?.showModal?.();
   }
   private readonly released = (event: Event) => {
     if ((event as CustomEvent<Window>).detail === this.active?.player) this.active = null;
@@ -133,27 +138,40 @@ export class VeronaWidgetHostComponent implements OnDestroy {
     if (!data || typeof data !== 'object') return;
     if (data.type === 'vopWidgetCall') {
       const source = event.source as Window | null;
+      const session = source && getPlayerFrameSession(source);
       if (
-        !source ||
-        typeof data.sessionId !== 'string' ||
-        getPlayerFrameSession(source) !== data.sessionId ||
+        !session ||
+        session.id !== data.sessionId ||
         typeof data.callId !== 'string' ||
         !data.callId ||
         typeof data.widgetType !== 'string' ||
         !Object.hasOwn(WIDGETS, data.widgetType)
       )
         return;
-      if (this.active) return;
+      // ASPECT replaces its call ID on a double activation. While the iframe is
+      // loading, use the latest request without reloading it or mixing answers.
+      const pending = this.active;
+      if (
+        pending &&
+        (pending.started ||
+          pending.playerSession !== session ||
+          pending.widgetType !== data.widgetType)
+      )
+        return;
       const widget = WIDGETS[data.widgetType];
+      const initialState = typeof data.state === 'string' ? data.state : undefined;
       this.active = {
         player: source,
-        playerSession: data.sessionId,
+        playerSession: session,
+        widgetType: data.widgetType,
         callId: data.callId,
-        widgetSession: `widget-${crypto.randomUUID()}`,
+        widgetSession: pending?.widgetSession ?? `widget-${crypto.randomUUID()}`,
         title: widget.title,
-        url: this.sanitizer.bypassSecurityTrustResourceUrl(
-          `/api/shared-assets/widgets/${widget.file}`,
-        ),
+        url:
+          pending?.url ??
+          this.sanitizer.bypassSecurityTrustResourceUrl(
+            `/api/shared-assets/widgets/${widget.file}`,
+          ),
         started: false,
         nativeSave: widget.nativeSave ?? false,
         parameters: Array.isArray(data.parameters)
@@ -167,7 +185,8 @@ export class VeronaWidgetHostComponent implements OnDestroy {
               )
               .map((p: { key: string; value: string }) => ({ key: p.key, value: p.value }))
           : [],
-        ...(typeof data.state === 'string' ? { state: data.state } : {}),
+        initialState,
+        state: initialState,
       };
       return;
     }
@@ -203,12 +222,13 @@ export class VeronaWidgetHostComponent implements OnDestroy {
     if (!document || document.getElementById('contenthub-widget-layout')) return;
     const style = document.createElement('style');
     style.id = 'contenthub-widget-layout';
-    style.textContent = `@media (max-width: 600px) {
+    style.textContent = `@media (max-width: 720px) {
       app-editor-controls .toolbar.top {
         flex-wrap: wrap; gap: 4px; padding: 4px;
         max-width: 100%; box-sizing: border-box;
       }
-      app-editor-controls .toolbar.top .divider { height: 24px; margin: 0 2px; }
+      /* Override the release's component-scoped 80% height on wrapped rows. */
+      app-editor-controls .toolbar.top .divider { height: 24px !important; margin: 0 2px !important; }
     }`;
     document.head.append(style);
   }
@@ -221,10 +241,21 @@ export class VeronaWidgetHostComponent implements OnDestroy {
     const call = this.active;
     this.active = null;
     if (!call || getPlayerFrameSession(call.player) !== call.playerSession) return;
+    // Close before Angular detaches the modal. The browser only remembers the
+    // outer iframe, not the focused control within the player.
+    this.dialogElement?.close();
+    const opener = call.playerSession.opener;
+    if (opener?.isConnected) {
+      (call.player.frameElement as HTMLIFrameElement | null)?.focus({ preventScroll: true });
+      opener.focus({ preventScroll: true });
+    }
+    if (save && call.state !== undefined && call.state !== (call.initialState ?? '')) {
+      call.playerSession.onAnswerChange?.();
+    }
     call.player.postMessage(
       {
         type: 'vopWidgetReturn',
-        sessionId: call.playerSession,
+        sessionId: call.playerSession.id,
         callId: call.callId,
         ...(save && call.state !== undefined ? { state: call.state } : {}),
       },
