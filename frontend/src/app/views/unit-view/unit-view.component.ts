@@ -1447,7 +1447,10 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
       return;
     const selector =
       '[role="option"], button[role="radio"], button[role="checkbox"], button[role="switch"]' +
-      (event.type === 'keydown' ? ', [role="combobox"]' : '');
+      // Older ASPECT players use pressed buttons and report the change after a delay.
+      (event.type === 'keydown'
+        ? ', [role="combobox"]'
+        : ', aspect-cloze aspect-toggle-button button[aria-pressed="false"]');
     const control = (event.target as Element | null)?.closest?.(selector);
     if (!control || control.getAttribute('aria-disabled') === 'true') return;
     const isArrow = event.type === 'keydown' && key.startsWith('Arrow');
@@ -2629,9 +2632,13 @@ export class UnitViewComponent implements OnInit, OnChanges, OnDestroy {
             id,
             this.useLegacyDropListIds,
           );
-          // The supported ASPECT player does not reliably render scalar toggle-button
-          // prefills. Keep these variables in the readable coding fallback.
-          if (target && target.elementType.trim().toLowerCase() !== 'toggle-button') return target;
+          // Only a cloze form connects an ASPECT toggle button to the restored answer.
+          if (
+            target &&
+            (target.elementType.trim().toLowerCase() !== 'toggle-button' || target.isClozeToggle)
+          ) {
+            return target;
+          }
         }
         return undefined;
       },

@@ -19,3 +19,15 @@ retained. The package helper checks the checksum before use.
 Expected visible results are asserted independently in the browser tests: the
 headings “Ein Ausflug zum See” and “Die Fahrt zum See”, selectable destinations,
 and a writable transport answer. No player or content API responses are mocked.
+
+## Review of cloze options
+
+The two `cloze-options-*.json` files are synthetic unit definitions saved by
+ASPECT editors 2.0.2 and 3.0.1. Each contains two **Optionsfeld** elements
+inserted in one **Lückentext**. The first export uses IDs only, the second has
+distinct IDs and aliases. The review test uses the released players 2.0.3 and
+3.0.1 respectively, pinned in `scripts/prepare-aspect-e2e-player.mjs`.
+
+Run `npm run e2e -- review-navigation-metadata.spec.ts -g "personal cloze options"`
+from `frontend`. Selecting A in the first gap and immediately showing the solution
+should mark B and A. Hiding it should restore A and leave the second gap empty.

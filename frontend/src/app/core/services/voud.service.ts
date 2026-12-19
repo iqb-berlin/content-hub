@@ -26,6 +26,7 @@ export interface PlayerResponseTarget {
   responseId: string;
   conditional?: boolean;
   elementType: string;
+  isClozeToggle?: boolean;
   identifiers: string[];
   optionCount?: number;
   label?: string;
@@ -53,6 +54,37 @@ interface IdentifierNodeMatch {
   conditional: boolean;
   node: IdentifierBearingNode;
   parent?: IdentifierBearingNode;
+}
+
+interface ClozeNode {
+  type?: string;
+  attrs?: { model?: unknown };
+  content?: ClozeNode[];
+}
+
+// ASPECT binds the answer to ToggleButton.attrs.model inside a cloze document.
+// Compare the resolved model itself, since ids and aliases may also occur in references.
+function isClozeToggle(
+  page: { sections?: { elements?: { type?: string; document?: ClozeNode }[] }[] },
+  target: IdentifierBearingNode,
+): boolean {
+  const containsTarget = (node: ClozeNode): boolean =>
+    (node?.type === 'ToggleButton' && node.attrs?.model === target) ||
+    (Array.isArray(node?.content) && node.content.some(containsTarget));
+
+  return (
+    Array.isArray(page?.sections) &&
+    page.sections.some(
+      (section) =>
+        Array.isArray(section?.elements) &&
+        section.elements.some(
+          (element) =>
+            element?.type === 'cloze' &&
+            element.document?.type === 'doc' &&
+            containsTarget(element.document),
+        ),
+    )
+  );
 }
 
 @Injectable({ providedIn: 'root' })
@@ -290,6 +322,9 @@ export class VoudService {
 
       return {
         responseId,
+        ...(elementType === 'toggle-button' && isClozeToggle(pages[match.pageIndex], match.node)
+          ? { isClozeToggle: true }
+          : {}),
         ...(match.conditional ? { conditional: true } : {}),
         elementType: String(match.node.type || '').trim(),
         identifiers,
