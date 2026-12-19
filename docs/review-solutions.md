@@ -124,9 +124,12 @@ Ansicht nennt zusätzlich die Anzahl der unterstützten Kodiervariablen und die
 übrigen Variablen. Im Lösungsmodus werden ausschließlich die geprüften Antworten
 vorgegeben. Ist keine eindeutige Lösung verfügbar, erscheint ein Hinweis und
 der Player behält den aktuellen Stand.
-Schaltflächen-Gruppen werden über die Kodierinformation erläutert; eine skalare
-Antwortvorgabe wird dafür im Review nicht verwendet, weil sie im geprüften
-ASPECT-Player nicht zuverlässig dargestellt wird.
+
+Bei **Optionsfeldern im Lückentext** markiert ASPECT die eindeutig ermittelte
+Option in jeder unterstützten Lücke. Beim Ausblenden kehrt die eigene Auswahl
+zurück. Zuvor leere Lücken bleiben leer. Für eigenständige Schaltflächengruppen
+bleibt die Kodierinformation maßgeblich, da der Player dort die vorgegebene
+Antwort nicht zuverlässig anzeigt.
 
 ## Bedienung bei sichtbarer Kodierung
 

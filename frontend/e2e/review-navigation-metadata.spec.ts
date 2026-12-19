@@ -731,6 +731,69 @@ test('shows readable coding and a reversible partial solution in the booklet rev
   expect(errors).toEqual([]);
 });
 
+for (const [editorVersion, playerVersion, highlight] of [
+  ['2.0.2', '2.0.3', 'rgb(199, 243, 208)'],
+  ['3.0.1', '3.0.1', 'rgb(201, 224, 224)'],
+]) {
+  test(`review restores personal cloze options after showing the solution in ASPECT ${playerVersion}`, async ({
+    page,
+  }) => {
+    const definition = JSON.parse(
+      readFileSync(
+        join(__dirname, `../../test-fixtures/synthetic-aspect/cloze-options-${editorVersion}.json`),
+        'utf8',
+      ),
+    );
+    const fields = definition.pages[0].sections[0].elements[0].document.content[0].content.filter(
+      (node: { type: string }) => node.type === 'ToggleButton',
+    );
+    const variableCodings = [2, 1].map((answer, index) => {
+      const { id, alias } = fields[index].attrs.model;
+      return {
+        id,
+        alias,
+        sourceType: 'BASE',
+        codeModel: 'RULES_ONLY',
+        codes: [
+          {
+            id: 1,
+            type: 'FULL_CREDIT',
+            score: 1,
+            ruleSets: [{ rules: [{ method: 'MATCH', parameters: [String(answer)] }] }],
+          },
+          { id: 0, type: 'RESIDUAL_AUTO', score: 0 },
+        ],
+      };
+    });
+    await installContent(page, { codingScheme: { variableCodings } });
+    await page.route('**/review-test/player*', (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        path: join(__dirname, `../tmp/aspect-${playerVersion}.html`),
+      }),
+    );
+    await page.route('**/review-test/review-u1*', (route) => route.fulfill({ json: definition }));
+    await page.goto(reviewUrl);
+    const groups = page
+      .frameLocator('app-unit-view iframe')
+      .locator('aspect-cloze aspect-toggle-button');
+    const selected = groups.locator('mat-button-toggle.mat-button-toggle-checked');
+    await expect(groups).toHaveCount(2);
+    await expect(selected).toHaveCount(0);
+    await groups.first().getByText('Option A', { exact: true }).click();
+    await expect(selected).toHaveText(['Option A']);
+    await page.getByRole('button', { name: 'Musterlösung anzeigen', exact: true }).click();
+    await expect(selected).toHaveText(['Option B', 'Option A']);
+    for (const option of [selected.first(), selected.last()]) {
+      await expect(option).toBeVisible();
+      await expect(option).toHaveCSS('background-color', highlight);
+    }
+    await page.getByRole('button', { name: 'Musterlösung ausblenden', exact: true }).click();
+    await expect(groups.first().locator('.mat-button-toggle-checked')).toHaveText('Option A');
+    await expect(selected).toHaveCount(1);
+  });
+}
+
 test('compact review keeps rules for a conditionally hidden ASPECT answer', async ({ page }) => {
   const variable = (id: string, alias: string, value: string) => ({
     id,

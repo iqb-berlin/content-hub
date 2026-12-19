@@ -13,6 +13,8 @@ import {
   UnitCommentAvailability,
   UnitViewData,
 } from '../../core/models/api.models';
+import legacyCloze from '../../../../../test-fixtures/synthetic-aspect/cloze-options-2.0.2.json';
+import cloze from '../../../../../test-fixtures/synthetic-aspect/cloze-options-3.0.1.json';
 import { UnitViewComponent } from './unit-view.component';
 
 vi.mock('../comment-thread/item-comment-thread.component', async () => {
@@ -2872,7 +2874,50 @@ describe('UnitViewComponent', () => {
     );
   });
 
-  it('keeps toggle-button coding readable without claiming an unverified scalar player solution', async () => {
+  it.each([
+    ['2.0.2', legacyCloze],
+    ['3.0.1', cloze],
+  ] as const)('prefills both options in the ASPECT %s cloze export', async (_, definition) => {
+    const variableCodings = [2, 1].map((answer, index) => {
+      const variable = structuredClone(solutionScheme.variableCodings[0]);
+      variable.id = variable.alias = `toggle-button_${index + 1}`;
+      variable.codes[0].ruleSets![0].rules[0].parameters = [String(answer)];
+      return variable;
+    });
+    const { component } = await playerFixture(JSON.stringify(definition), { variableCodings });
+    expect(component.reviewSolution.prefill.responses).toEqual([
+      { id: 'toggle-button_1', value: 2, status: 'VALUE_CHANGED' },
+      { id: 'toggle-button_2', value: 1, status: 'VALUE_CHANGED' },
+    ]);
+    expect(component.reviewSolution.unavailableVariables).toEqual([]);
+  });
+
+  it('only prefills the embedded option when a standalone button shares the page', async () => {
+    const section = legacyCloze.pages[0].sections[0];
+    const standalone = {
+      id: 'outside',
+      type: 'toggle-button',
+      options: [{ text: 'A' }, { text: 'B' }],
+    };
+    const definition = {
+      pages: [{ sections: [{ ...section, elements: [standalone, ...section.elements] }] }],
+    };
+    const variableCodings = ['outside', 'toggle-button_1', 'toggle-button_2'].map((id, index) => {
+      const variable = structuredClone(solutionScheme.variableCodings[0]);
+      variable.id = variable.alias = id;
+      // The final field has no third option.
+      variable.codes[0].ruleSets![0].rules[0].parameters = [index === 2 ? '3' : '2'];
+      return variable;
+    });
+    const { component } = await playerFixture(JSON.stringify(definition), { variableCodings });
+    expect(component.reviewSolution.prefill.responses).toEqual([
+      { id: 'toggle-button_1', value: 2, status: 'VALUE_CHANGED' },
+    ]);
+    expect(component.reviewSolution.unavailableVariables).toEqual(['outside', 'toggle-button_2']);
+    expect(component.visibleCodingSchemeAsText).toHaveLength(3);
+  });
+
+  it('keeps standalone toggle-button coding readable without prefilling it', async () => {
     const scheme = JSON.parse(JSON.stringify(solutionScheme));
     scheme.variableCodings[0].codes[0].ruleSets[0].rules[0].parameters = ['2'];
     const { component } = await playerFixture(
@@ -3147,6 +3192,29 @@ describe('UnitViewComponent', () => {
       'Keine eindeutige Musterlösung',
     );
   });
+
+  it.each([
+    { pressed: false, insideCloze: true, waits: true },
+    { pressed: true, insideCloze: true, waits: false },
+    { pressed: false, insideCloze: false, waits: false },
+  ])(
+    'handles legacy ASPECT buttons (pressed=$pressed, insideCloze=$insideCloze)',
+    async ({ pressed, insideCloze, waits }) => {
+      const { component, frame, message } = await playerFixture(
+        JSON.stringify({ pages: [{ elements: [{ alias: 'ANSWER', type: 'text-field' }] }] }),
+        solutionScheme,
+      );
+      await message({ type: 'vopReadyNotification' });
+      const doc = frame.contentDocument!;
+      const container = doc.createElement(insideCloze ? 'aspect-cloze' : 'div');
+      container.innerHTML = `<aspect-toggle-button><button aria-pressed="${pressed}"><span>Option A</span></button></aspect-toggle-button>`;
+      doc.body.append(container);
+      container.querySelector('span')!.click();
+      component.toggleSolution();
+      expect(component.solutionRequestPending).toBe(waits);
+      expect(component.solutionVisible).toBe(!waits);
+    },
+  );
 
   it('waits for a fresh state after an Aspect drag without relying on unload reports', async () => {
     const { component, frame, message } = await playerFixture(

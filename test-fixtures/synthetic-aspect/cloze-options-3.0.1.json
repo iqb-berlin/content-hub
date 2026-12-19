@@ -1,0 +1,220 @@
+{
+  "type": "aspect-unit-definition",
+  "stateVariables": [],
+  "enableSectionNumbering": false,
+  "sectionNumberingPosition": "left",
+  "showUnitNavNext": false,
+  "version": "4.12.0",
+  "pages": [
+    {
+      "sections": [
+        {
+          "elements": [
+            {
+              "isRelevantForPresentationComplete": true,
+              "position": {
+                "xPosition": 0,
+                "yPosition": 0,
+                "gridColumn": 1,
+                "gridColumnRange": 1,
+                "gridRow": 1,
+                "gridRowRange": 1,
+                "marginLeft": {
+                  "value": 0,
+                  "unit": "px"
+                },
+                "marginRight": {
+                  "value": 0,
+                  "unit": "px"
+                },
+                "marginTop": {
+                  "value": 0,
+                  "unit": "px"
+                },
+                "marginBottom": {
+                  "value": 35,
+                  "unit": "px"
+                },
+                "zIndex": 0
+              },
+              "dimensions": {
+                "width": 180,
+                "height": 200,
+                "isWidthFixed": false,
+                "isHeightFixed": false,
+                "minWidth": null,
+                "maxWidth": null,
+                "minHeight": null,
+                "maxHeight": null
+              },
+              "styling": {
+                "backgroundColor": "transparent",
+                "fontColor": "#000000",
+                "fontSize": 20,
+                "bold": false,
+                "italic": false,
+                "underline": false,
+                "lineHeight": 180
+              },
+              "id": "cloze_1731319366314_1",
+              "alias": "cloze_1",
+              "type": "cloze",
+              "document": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "attrs": {
+                      "textAlign": "left",
+                      "indent": null,
+                      "indentSize": 20,
+                      "hangingIndent": false,
+                      "margin": 0
+                    },
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Feld im Text: "
+                      },
+                      {
+                        "type": "ToggleButton",
+                        "attrs": {
+                          "model": {
+                            "isRelevantForPresentationComplete": true,
+                            "dimensions": {
+                              "width": 150,
+                              "height": 30,
+                              "isWidthFixed": false,
+                              "isHeightFixed": true,
+                              "minWidth": null,
+                              "maxWidth": null,
+                              "minHeight": null,
+                              "maxHeight": null
+                            },
+                            "styling": {
+                              "backgroundColor": "transparent",
+                              "fontColor": "#000000",
+                              "fontSize": 20,
+                              "bold": false,
+                              "italic": false,
+                              "underline": false,
+                              "lineHeight": 100,
+                              "selectionColor": "#c9e0e0"
+                            },
+                            "id": "toggle-button_1797657743286_1",
+                            "alias": "toggle-button_1",
+                            "value": null,
+                            "required": false,
+                            "requiredWarnMessage": "Eingabe erforderlich",
+                            "readOnly": false,
+                            "type": "toggle-button",
+                            "options": [
+                              {
+                                "text": "Option A"
+                              },
+                              {
+                                "text": "Option B"
+                              }
+                            ],
+                            "strikeOtherOptions": false,
+                            "strikeSelectedOption": false,
+                            "verticalOrientation": false
+                          }
+                        }
+                      },
+                      {
+                        "type": "text",
+                        "text": "  "
+                      },
+                      {
+                        "type": "ToggleButton",
+                        "attrs": {
+                          "model": {
+                            "isRelevantForPresentationComplete": true,
+                            "dimensions": {
+                              "width": 150,
+                              "height": 30,
+                              "isWidthFixed": false,
+                              "isHeightFixed": true,
+                              "minWidth": null,
+                              "maxWidth": null,
+                              "minHeight": null,
+                              "maxHeight": null
+                            },
+                            "styling": {
+                              "backgroundColor": "transparent",
+                              "fontColor": "#000000",
+                              "fontSize": 20,
+                              "bold": false,
+                              "italic": false,
+                              "underline": false,
+                              "lineHeight": 100,
+                              "selectionColor": "#c9e0e0"
+                            },
+                            "id": "toggle-button_1797657743287_1",
+                            "alias": "toggle-button_2",
+                            "value": null,
+                            "required": false,
+                            "requiredWarnMessage": "Eingabe erforderlich",
+                            "readOnly": false,
+                            "type": "toggle-button",
+                            "options": [
+                              {
+                                "text": "Option A"
+                              },
+                              {
+                                "text": "Option B"
+                              }
+                            ],
+                            "strikeOtherOptions": false,
+                            "strikeSelectedOption": false,
+                            "verticalOrientation": false
+                          }
+                        }
+                      },
+                      {
+                        "type": "text",
+                        "text": "  "
+                      }
+                    ]
+                  }
+                ]
+              },
+              "columnCount": 1
+            }
+          ],
+          "height": 400,
+          "backgroundColor": "#ffffff",
+          "dynamicPositioning": true,
+          "autoColumnSize": true,
+          "autoRowSize": true,
+          "gridColumnSizes": [
+            {
+              "value": 1,
+              "unit": "fr"
+            }
+          ],
+          "gridRowSizes": [
+            {
+              "value": 1,
+              "unit": "fr"
+            }
+          ],
+          "visibilityDelay": 0,
+          "animatedVisibility": false,
+          "enableReHide": false,
+          "logicalConnectiveOfRules": "disjunction",
+          "visibilityRules": [],
+          "ignoreNumbering": false
+        }
+      ],
+      "hasMaxWidth": true,
+      "maxWidth": 750,
+      "margin": 30,
+      "backgroundColor": "#ffffff",
+      "alwaysVisible": false,
+      "alwaysVisiblePagePosition": "left",
+      "alwaysVisibleAspectRatio": 50
+    }
+  ]
+}
